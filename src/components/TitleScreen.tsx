@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, Play, User, Volume2, VolumeX } from 'lucide-react';
+import { Bot, MessageSquare, Play, User, Volume2, VolumeX } from 'lucide-react';
 import {
   PLAYER_META,
   PLAYER_ORDER,
@@ -19,6 +19,8 @@ interface TitleScreenProps {
   onStartGame: () => void;
   muted: boolean;
   onToggleMute: () => void;
+  onOpenChat: () => void;
+  unreadChatCount?: number;
 }
 
 const PRESETS: { id: string; label: string; config: Record<PlayerColor, SeatType> }[] = [
@@ -50,6 +52,8 @@ export function TitleScreen({
   onStartGame,
   muted,
   onToggleMute,
+  onOpenChat,
+  unreadChatCount = 0,
 }: TitleScreenProps) {
   const [previewTokens] = useState(() => createInitialTokens(PLAYER_ORDER));
   const [legalTab, setLegalTab] = useState<'about' | 'privacy' | 'terms' | null>(null);
@@ -102,6 +106,15 @@ export function TitleScreen({
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenChat}
+            aria-label="Open online player chat"
+            className="flex h-10 items-center gap-2 rounded-lg border border-[#E5B94C]/35 bg-[#241913]/90 px-3.5 text-xs font-semibold text-[#F6D57A] transition-colors hover:border-[#E5B94C] hover:bg-[#2F2119] focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0"
+          >
+            <MessageSquare className="h-4 w-4 text-[#E5B94C]" aria-hidden="true" />
+            <span>{unreadChatCount > 0 ? `Chat (${unreadChatCount})` : 'Online Chat'}</span>
+          </button>
           <PWAInstallButton />
           <button
             type="button"

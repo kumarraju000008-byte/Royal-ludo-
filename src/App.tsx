@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Volume2, VolumeX } from 'lucide-react';
+import { MessageSquare, Pause, Volume2, VolumeX } from 'lucide-react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { PauseModal, VictoryModal } from './components/GameModals';
 import { LudoBoard } from './components/LudoBoard';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { OnlineChatDrawer } from './components/OnlineChatDrawer';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { PlayerSeatCard } from './components/PlayerSeatCard';
 import { TactileDice } from './components/TactileDice';
@@ -68,6 +70,8 @@ export default function App() {
   const [winnerColor, setWinnerColor] = useState<PlayerColor | null>(null);
   const [standings, setStandings] = useState<PlayerColor[]>([]);
   const [muted, setMuted] = useState<boolean>(getInitialMuted);
+  const [chatOpen, setChatOpen] = useState<boolean>(false);
+  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
 
   const matchSessionRef = useRef<number>(0);
   const timersRef = useRef<number[]>([]);
@@ -471,6 +475,12 @@ export default function App() {
         return;
       }
 
+      if (e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        setChatOpen((open) => !open);
+        return;
+      }
+
       if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
         setMuted((m) => !m);
@@ -478,6 +488,11 @@ export default function App() {
       }
 
       if (e.key === 'Escape') {
+        if (chatOpen) {
+          e.preventDefault();
+          setChatOpen(false);
+          return;
+        }
         if (gameScreen === 'PLAYING') {
           e.preventDefault();
           clearAllTimers();
@@ -488,6 +503,8 @@ export default function App() {
         }
         return;
       }
+
+      if (chatOpen) return;
 
       if (gameScreen === 'TITLE_MENU' && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
@@ -520,6 +537,7 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    chatOpen,
     clearAllTimers,
     diceValue,
     executeMove,
@@ -539,18 +557,6 @@ export default function App() {
     }
   };
 
-  if (gameScreen === 'TITLE_MENU') {
-    return (
-      <TitleScreen
-        seats={seats}
-        onUpdateSeats={setSeats}
-        onStartGame={startMatch}
-        muted={muted}
-        onToggleMute={() => setMuted((m) => !m)}
-      />
-    );
-  }
-
   const turnPhaseLabel =
     turnPhase === 'AWAIT_ROLL'
       ? isHumanTurn
@@ -569,7 +575,19 @@ export default function App() {
   const currentMeta = PLAYER_META[currentPlayer];
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#160F0B]">
+    <ErrorBoundary>
+      {gameScreen === 'TITLE_MENU' ? (
+        <TitleScreen
+          seats={seats}
+          onUpdateSeats={setSeats}
+          onStartGame={startMatch}
+          muted={muted}
+          onToggleMute={() => setMuted((m) => !m)}
+          onOpenChat={() => setChatOpen(true)}
+          unreadChatCount={unreadChatCount}
+        />
+      ) : (
+        <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#160F0B]">
       {/* Rosewood Tabletop Backdrop */}
       <img
         src="/src/assets/images/ludo_tabletop_wood_1796784511310.jpg"
@@ -614,6 +632,15 @@ export default function App() {
 
         {/* Utility Controls */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setChatOpen(true)}
+            aria-label="Open online player chat"
+            className="flex h-10 items-center gap-1.5 rounded-lg border border-[#E5B94C]/35 bg-[#241913]/90 px-3 text-xs font-semibold text-[#F6D57A] transition-colors hover:border-[#E5B94C] focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0"
+          >
+            <MessageSquare className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
+            <span>{unreadChatCount > 0 ? `Chat (${unreadChatCount})` : 'Chat'}</span>
+          </button>
           <PWAInstallButton compact />
           <button
             type="button"
@@ -831,5 +858,14 @@ export default function App() {
 
       <OfflineIndicator />
     </div>
+      )}
+
+      <OnlineChatDrawer
+        isOpen={chatOpen}
+        onClose={() => setChatOpen(false)}
+        activePlayerColor={gameScreen === 'PLAYING' ? currentPlayer : 'spectator'}
+        onUnreadChange={setUnreadChatCount}
+      />
+    </ErrorBoundary>
   );
 }
