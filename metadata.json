@@ -1,0 +1,6 @@
+{
+  "name": "Royal Ludo",
+  "description": "Classic 4-player Indian Ludo board game with tactical AI opponents, pass-and-play multiplayer, and tactile rosewood board craft.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

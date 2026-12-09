@@ -1,0 +1,306 @@
+import { useState } from 'react';
+import { Bot, Play, User, Volume2, VolumeX } from 'lucide-react';
+import {
+  PLAYER_META,
+  PLAYER_ORDER,
+  PlayerColor,
+  SeatConfig,
+  SeatType,
+  createInitialTokens,
+} from '../game/ludoEngine';
+import { LegalInfoModal } from './LegalInfoModal';
+import { LudoBoard } from './LudoBoard';
+import { OfflineIndicator } from './OfflineIndicator';
+import { PWAInstallButton } from './PWAInstallButton';
+
+interface TitleScreenProps {
+  seats: SeatConfig[];
+  onUpdateSeats: (seats: SeatConfig[]) => void;
+  onStartGame: () => void;
+  muted: boolean;
+  onToggleMute: () => void;
+}
+
+const PRESETS: { id: string; label: string; config: Record<PlayerColor, SeatType> }[] = [
+  {
+    id: '1v1',
+    label: '1P vs Bot',
+    config: { red: 'human', green: 'off', yellow: 'bot', blue: 'off' },
+  },
+  {
+    id: '1v3',
+    label: '1P vs 3 Bots',
+    config: { red: 'human', green: 'bot', yellow: 'bot', blue: 'bot' },
+  },
+  {
+    id: '2p',
+    label: '2P Local',
+    config: { red: 'human', green: 'off', yellow: 'human', blue: 'off' },
+  },
+  {
+    id: '4p',
+    label: '4P Local',
+    config: { red: 'human', green: 'human', yellow: 'human', blue: 'human' },
+  },
+];
+
+export function TitleScreen({
+  seats,
+  onUpdateSeats,
+  onStartGame,
+  muted,
+  onToggleMute,
+}: TitleScreenProps) {
+  const [previewTokens] = useState(() => createInitialTokens(PLAYER_ORDER));
+  const [legalTab, setLegalTab] = useState<'about' | 'privacy' | 'terms' | null>(null);
+  const activeCount = seats.filter((s) => s.type !== 'off').length;
+
+  const applyPreset = (config: Record<PlayerColor, SeatType>) => {
+    onUpdateSeats(
+      seats.map((seat) => ({
+        ...seat,
+        type: config[seat.color],
+      }))
+    );
+  };
+
+  const setSeatType = (color: PlayerColor, nextType: SeatType) => {
+    const nextSeats = seats.map((s) => (s.color === color ? { ...s, type: nextType } : s));
+    const nextActive = nextSeats.filter((s) => s.type !== 'off').length;
+    if (nextActive < 2) return;
+    onUpdateSeats(nextSeats);
+  };
+
+  const setSeatName = (color: PlayerColor, name: string) => {
+    onUpdateSeats(seats.map((s) => (s.color === color ? { ...s, name } : s)));
+  };
+
+  const matchesPreset = (config: Record<PlayerColor, SeatType>) =>
+    seats.every((s) => s.type === config[s.color]);
+
+  return (
+    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#160F0B]">
+      {/* Generated Rosewood Tabletop Backdrop */}
+      <img
+        src="/src/assets/images/ludo_tabletop_wood_1796784511310.jpg"
+        alt=""
+        aria-hidden="true"
+        referrerPolicy="no-referrer"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#140D09]/92 via-[#1A110C]/80 to-[#140D09]/65"
+      />
+
+      {/* Minimal Top Utility Strip */}
+      <div className="relative z-10 flex items-center justify-between px-6 pt-5 sm:px-10">
+        <div className="flex items-center gap-2.5 text-xs tracking-wide text-[#D5C3A5]">
+          <span>Classic Pachisi Rules</span>
+          <span aria-hidden="true">·</span>
+          <span>2 to 4 Players</span>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          <PWAInstallButton />
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+            className="flex h-10 items-center gap-2 rounded-lg border border-[#E5B94C]/25 bg-[#241913]/85 px-3.5 text-xs font-medium text-[#F5EAD3] transition-colors hover:border-[#E5B94C]/60 hover:bg-[#2F2119] focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0"
+          >
+            {muted ? <VolumeX className="h-4 w-4 text-[#D5C3A5]" /> : <Volume2 className="h-4 w-4 text-[#E5B94C]" />}
+            <span>{muted ? 'Muted' : 'Sound On'}</span>
+          </button>
+        </div>
+      </div>
+      <OfflineIndicator />
+
+      {/* Main Split Stage */}
+      <div className="relative z-10 mx-auto flex w-full max-w-[1320px] flex-1 items-center justify-between gap-10 px-6 pb-6 sm:px-10">
+        {/* Left Setup & Title Lockup */}
+        <div className="flex w-full max-w-[500px] flex-col justify-center gap-6">
+          {/* Bespoke Inline SVG Crest + Title */}
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-3.5">
+              <svg
+                viewBox="0 0 64 64"
+                className="h-12 w-12 shrink-0"
+                aria-hidden="true"
+              >
+                <rect x="4" y="4" width="56" height="56" rx="12" fill="#2A1C15" stroke="#E5B94C" strokeWidth="2.5" />
+                <polygon points="14,14 32,32 14,50" fill="#C83232" />
+                <polygon points="14,14 50,14 32,32" fill="#1F8A4C" />
+                <polygon points="50,14 50,50 32,32" fill="#D99B16" />
+                <polygon points="14,50 50,50 32,32" fill="#2463B8" />
+                <circle cx="32" cy="32" r="7" fill="#FAF4E6" stroke="#8B6A3A" strokeWidth="2" />
+              </svg>
+              <div>
+                <h1
+                  style={{ fontFamily: 'var(--font-display)', textWrap: 'balance' }}
+                  className="text-4xl font-bold tracking-tight text-[#FAF4E6] sm:text-5xl"
+                >
+                  Royal Ludo
+                </h1>
+              </div>
+            </div>
+            <p className="max-w-md text-sm leading-relaxed text-[#D7C7AE]">
+              Roll a six to enter the track, claim safe star squares, capture rivals back to base, and race all four tokens home.
+            </p>
+          </div>
+
+          {/* Preset Mode Segmented Buttons */}
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-medium text-[#C5B193]">Quick Setup</span>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {PRESETS.map((preset) => {
+                const active = matchesPreset(preset.config);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyPreset(preset.config)}
+                    className={`h-10 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#E5B94C] ${
+                      active
+                        ? 'border-[#E5B94C] bg-[#E5B94C] text-[#1A110B]'
+                        : 'border-[#E5B94C]/20 bg-[#261B15]/90 text-[#EADCC4] hover:border-[#E5B94C]/50 hover:bg-[#32231B]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Custom Seat Selector */}
+          <div className="flex flex-col gap-2 rounded-xl border border-[#E5B94C]/20 bg-[#221712]/90 p-3.5">
+            <div className="flex items-center justify-between text-xs text-[#C5B193]">
+              <span>Players &amp; Seats</span>
+              <span className="font-mono tabular-nums">{activeCount} Active</span>
+            </div>
+            <div className="flex flex-col gap-2">
+              {seats.map((seat) => {
+                const meta = PLAYER_META[seat.color];
+                const isOff = seat.type === 'off';
+                return (
+                  <div
+                    key={seat.color}
+                    className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 transition-opacity ${
+                      isOff
+                        ? 'border-white/5 bg-[#1B120E]/60 opacity-60'
+                        : 'border-[#E5B94C]/15 bg-[#2B1D17]'
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        className="h-4 w-4 shrink-0 rounded-full border border-[#FAF4E6]/80"
+                        style={{ backgroundColor: meta.hex }}
+                      />
+                      <input
+                        type="text"
+                        value={seat.name}
+                        maxLength={14}
+                        disabled={isOff}
+                        onChange={(e) => setSeatName(seat.color, e.target.value)}
+                        aria-label={`${meta.label} player name`}
+                        className="w-full min-w-0 bg-transparent text-sm font-medium text-[#FAF4E6] placeholder-[#9B886C] focus:outline-none disabled:cursor-not-allowed"
+                      />
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1 rounded-md bg-[#18100C] p-0.5">
+                      {(['human', 'bot', 'off'] as SeatType[]).map((typeOption) => {
+                        const selected = seat.type === typeOption;
+                        const cannotDisable =
+                          typeOption === 'off' && seat.type !== 'off' && activeCount <= 2;
+                        return (
+                          <button
+                            key={typeOption}
+                            type="button"
+                            disabled={cannotDisable}
+                            onClick={() => setSeatType(seat.color, typeOption)}
+                            className={`flex h-7 items-center gap-1 rounded px-2 text-xs font-medium capitalize transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#E5B94C] disabled:cursor-not-allowed disabled:opacity-35 ${
+                              selected
+                                ? 'bg-[#E5B94C] text-[#1A110B]'
+                                : 'text-[#C5B193] hover:text-[#FAF4E6]'
+                            }`}
+                          >
+                            {typeOption === 'human' && <User className="h-3 w-3" aria-hidden="true" />}
+                            {typeOption === 'bot' && <Bot className="h-3 w-3" aria-hidden="true" />}
+                            <span>{typeOption === 'human' ? 'Human' : typeOption === 'bot' ? 'Bot' : 'Off'}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Primary Start CTA + Single Control Hint */}
+          <div className="flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={onStartGame}
+              className="flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-[#E5B94C] px-6 text-base font-bold text-[#1A110B] shadow-[0_8px_24px_rgba(229,185,76,0.28)] transition-transform duration-150 hover:bg-[#EEC662] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FAF4E6] whitespace-nowrap shrink-0"
+            >
+              <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+              <span>Start Match</span>
+            </button>
+
+            <p className="text-center font-mono text-xs text-[#B7A489]">
+              Space Roll · 1–4 Move Token · Esc Pause · M Mute
+            </p>
+
+            <div className="flex items-center justify-center gap-3 text-xs text-[#9D8A70]">
+              <button
+                type="button"
+                onClick={() => setLegalTab('about')}
+                className="underline-offset-2 hover:text-[#E5B94C] hover:underline"
+              >
+                About
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setLegalTab('privacy')}
+                className="underline-offset-2 hover:text-[#E5B94C] hover:underline"
+              >
+                Privacy Policy
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setLegalTab('terms')}
+                className="underline-offset-2 hover:text-[#E5B94C] hover:underline"
+              >
+                Terms
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Live Board Showcase (Desktop) */}
+        <div className="hidden flex-1 items-center justify-center lg:flex">
+          <div className="w-full max-w-[560px] opacity-95 transition-transform duration-300">
+            <LudoBoard
+              seats={seats}
+              tokens={previewTokens}
+              currentPlayer="red"
+              legalMoves={[]}
+              canSelectToken={false}
+              onSelectToken={() => {}}
+              captureBursts={[]}
+            />
+          </div>
+        </div>
+      </div>
+
+      {legalTab && (
+        <LegalInfoModal initialTab={legalTab} onClose={() => setLegalTab(null)} />
+      )}
+    </div>
+  );
+}
