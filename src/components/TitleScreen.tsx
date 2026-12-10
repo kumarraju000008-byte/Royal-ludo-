@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, MessageSquare, Mic, Music, PhoneCall, Play, User, Volume2, VolumeX } from 'lucide-react';
+import { Bot, Check, MessageSquare, Mic, Music, PhoneCall, Play, Share2, User, Volume2, VolumeX } from 'lucide-react';
 import {
   PLAYER_META,
   PLAYER_ORDER,
@@ -66,7 +66,32 @@ export function TitleScreen({
 }: TitleScreenProps) {
   const [previewTokens] = useState(() => createInitialTokens(PLAYER_ORDER));
   const [legalTab, setLegalTab] = useState<'about' | 'privacy' | 'terms' | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
   const activeCount = seats.filter((s) => s.type !== 'off').length;
+
+  const handleShareGame = async () => {
+    const shareUrl = window.location.origin + window.location.pathname;
+    const shareData = {
+      title: 'रॉयल लूडो – Royal Ludo',
+      text: 'आओ मेरे साथ रॉयल लूडो खेलो — वॉइस चैट और लाइव चैट के साथ!',
+      url: shareUrl,
+    };
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+        return;
+      }
+    } catch {
+      // User cancelled or share unavailable; fall back to copy
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 2000);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
 
   const applyPreset = (config: Record<PlayerColor, SeatType>) => {
     onUpdateSeats(
@@ -339,8 +364,28 @@ export function TitleScreen({
           {/* Optional Front-Page AdSense Banner (renders only when configured) */}
           <AdBannerSlot slotId={import.meta.env.VITE_ADSENSE_HOME_SLOT_ID} />
 
-          {/* Controls Hint + Legal Info Links */}
+          {/* Controls Hint + Share + Legal Info Links */}
           <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleShareGame()}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E5B94C]/30 bg-[#241913]/90 px-3.5 text-xs font-semibold text-[#F6D57A] transition-colors hover:border-[#E5B94C] hover:bg-[#2F2119] whitespace-nowrap"
+              >
+                {shareCopied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
+                    <span>लिंक कॉपी हो गया!</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
+                    <span>दोस्तों को गेम शेयर करें</span>
+                  </>
+                )}
+              </button>
+            </div>
+
             <p className="text-center text-xs text-[#B7A489]">
               फ़ोन पर पासा और गोटी टैप करें · कीबोर्ड: Space / 1–4
             </p>
