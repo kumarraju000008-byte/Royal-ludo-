@@ -1,14 +1,133 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FirebaseError } from 'firebase/app';
 import {
   ConfirmationResult,
   RecaptchaVerifier,
+  getRedirectResult,
   signInWithPhoneNumber,
   signInWithPopup,
+  signInWithRedirect,
 } from 'firebase/auth';
-import { LogIn, Phone, ShieldCheck } from 'lucide-react';
+import { ExternalLink, LogIn, Phone, Play, RefreshCw, ShieldCheck } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
 
-export function AuthGateScreen() {
+interface AuthGateScreenProps {
+  onContinueOffline?: () => void;
+}
+
+function getAuthErrorCode(err: unknown): string {
+  if (err instanceof FirebaseError) return err.code;
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    return String((err as { code?: unknown }).code || '');
+  }
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const match = msg.match(/\((auth\/[a-z0-9-]+)\)/i);
+  return match ? match[1].toLowerCase() : '';
+}
+
+function formatAuthError(err: unknown): {
+  code: string;
+  message: string;
+  showOpenFullTab: boolean;
+  showRedirectFallback: boolean;
+} {
+  const code = getAuthErrorCode(err);
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+
+  switch (code) {
+    case 'auth/popup-blocked':
+      return {
+        code,
+        message: isInIframe
+          ? 'ब्राउज़र ने प्रिव्यू बॉक्स के अंदर Google लॉगिन पॉपअप रोक दिया है। नीचे दिए गए बटन से ऐप को पूरे ब्राउज़र टैब में खोलकर लॉगिन करें।'
+          : 'ब्राउज़र ने Google पॉपअप रोक दिया है। नीचे "रीडायरेक्ट से लॉगिन करें" दबाएं।',
+        showOpenFullTab: isInIframe,
+        showRedirectFallback: !isInIframe,
+      };
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return {
+        code,
+        message:
+          'Google लॉगिन विंडो पूरी होने से पहले बंद हो गई (या ब्राउज़र ने कनेक्शन काट दिया)। दोबारा प्रयास करें या नए टैब में खोलें।',
+        showOpenFullTab: isInIframe,
+        showRedirectFallback: !isInIframe,
+      };
+    case 'auth/unauthorized-domain':
+      return {
+        code,
+        message: `यह डोमेन (${host}) Firebase Authentication के Authorized Domains में जुड़ा नहीं है। Firebase Console → Authentication → Settings → Authorized domains में "${host}" जोड़ें।`,
+        showOpenFullTab: false,
+        showRedirectFallback: false,
+      };
+    case 'auth/operation-not-allowed':
+      return {
+        code,
+        message:
+          'फ़ोन OTP लॉगिन अभी Firebase Console में चालू नहीं है। कृपया "Google अकाउंट" टैब से लॉगिन करें या Firebase Console → Authentication → Sign-in method में Phone चालू करें।',
+        showOpenFullTab: false,
+        showRedirectFallback: false,
+      };
+    case 'auth/billing-not-enabled':
+      return {
+        code,
+        message:
+          'फ़ोन SMS OTP भेजने के लिए Firebase में Blaze प्लान (या Test Phone Number) जरूरी है। तुरंत खेलने के लिए "Google अकाउंट" से लॉगिन करें।',
+        showOpenFullTab: false,
+        showRedirectFallback: false,
+      };
+    case 'auth/captcha-check-failed':
+    case 'auth/invalid-app-credential':
+      return {
+        code,
+        message:
+          'सिक्योरिटी (reCAPTCHA) जांच पूरी नहीं हो सकी। पूरे ब्राउज़र टैब में खोलकर प्रयास करें या Google अकाउंट से लॉगिन करें।',
+        showOpenFullTab: true,
+        showRedirectFallback: false,
+      };
+    case 'auth/invalid-phone-number':
+      return {
+        code,
+        message: 'मोबाइल नंबर सही नहीं है — कृपया देश कोड (जैसे +91) और 10 अंकों का सही नंबर जांचें।',
+        showOpenFullTab: false,
+        showRedirectFallback: false,
+      };
+    case 'auth/too-many-requests':
+      return {
+        code,
+        message: 'बहुत अधिक प्रयास हो गए हैं। थोड़ी देर बाद कोशिश करें या Google अकाउंट से लॉगिन करें।',
+        showOpenFullTab: false,
+        showRedirectFallback: false,
+      };
+    case 'auth/network-request-failed':
+      return {
+        code,
+        message: 'नेटवर्क कनेक्शन नहीं मिल रहा है। इंटरनेट जांचकर दोबारा प्रयास करें।',
+        showOpenFullTab: false,
+        showRedirectFallback: false,
+      };
+    case 'auth/invalid-verification-code':
+    case 'auth/code-expired':
+      return {
+        code,
+        message: 'OTP गलत है या समय समाप्त हो गया है। कृपया नया OTP मंगाकर डालें।',
+        showOpenFullTab: false,
+        showRedirectFallback: false,
+      };
+    default: {
+      const fallback = err instanceof Error ? err.message : '';
+      return {
+        code: code || 'auth/unknown',
+        message: fallback || 'लॉगिन में समस्या आ रही है, कृपया दोबारा प्रयास करें।',
+        showOpenFullTab: isInIframe,
+        showRedirectFallback: !isInIframe,
+      };
+    }
+  }
+}
+
+export function AuthGateScreen({ onContinueOffline }: AuthGateScreenProps) {
   const [tab, setTab] = useState<'google' | 'phone'>('google');
   const [countryCode, setCountryCode] = useState('+91');
   const [phoneInput, setPhoneInput] = useState('');
@@ -16,30 +135,117 @@ export function AuthGateScreen() {
   const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [showOpenFullTab, setShowOpenFullTab] = useState(false);
+  const [showRedirectFallback, setShowRedirectFallback] = useState(false);
 
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
+  const recaptchaContainerRef = useRef<HTMLDivElement | null>(null);
+  const popupWatchdogRef = useRef<number | null>(null);
+
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+  const currentPageUrl = typeof window !== 'undefined' ? window.location.href : '/';
+
+  const clearWatchdog = () => {
+    if (popupWatchdogRef.current !== null) {
+      window.clearTimeout(popupWatchdogRef.current);
+      popupWatchdogRef.current = null;
+    }
+  };
+
+  const clearRecaptcha = () => {
+    if (recaptchaRef.current) {
+      try {
+        recaptchaRef.current.clear();
+      } catch {
+        // Ignore clear errors if widget was already torn down
+      }
+      recaptchaRef.current = null;
+    }
+    if (recaptchaContainerRef.current) {
+      recaptchaContainerRef.current.innerHTML = '';
+    }
+  };
 
   useEffect(() => {
+    let active = true;
+    getRedirectResult(auth).catch((err) => {
+      if (!active) return;
+      const formatted = formatAuthError(err);
+      setErrorMsg(formatted.message);
+      setErrorCode(formatted.code);
+      setShowOpenFullTab(formatted.showOpenFullTab);
+      setShowRedirectFallback(formatted.showRedirectFallback);
+    });
     return () => {
-      if (recaptchaRef.current) {
-        recaptchaRef.current.clear();
-        recaptchaRef.current = null;
-      }
+      active = false;
+      clearWatchdog();
+      clearRecaptcha();
     };
   }, []);
 
   const handleGoogleSignIn = async () => {
     setBusy(true);
     setErrorMsg(null);
+    setErrorCode(null);
+    setShowOpenFullTab(false);
+    setShowRedirectFallback(false);
+
+    clearWatchdog();
+    popupWatchdogRef.current = window.setTimeout(() => {
+      setBusy(false);
+      setErrorMsg(
+        isInIframe
+          ? 'Google लॉगिन पॉपअप का जवाब नहीं मिला। कृपया नीचे दिए गए बटन से पूरे ब्राउज़र टैब में खोलकर लॉगिन करें।'
+          : 'Google पॉपअप का जवाब नहीं मिला। कृपया नीचे "रीडायरेक्ट से लॉगिन करें" बटन दबाएं।'
+      );
+      setShowOpenFullTab(isInIframe);
+      setShowRedirectFallback(!isInIframe);
+    }, 8000);
+
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Google लॉगिन रद्द या ब्लॉक हो गया, दोबारा प्रयास करें।'
-      );
+      clearWatchdog();
+      const code = getAuthErrorCode(err);
+      if (
+        !isInIframe &&
+        (code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment')
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const formatted = formatAuthError(redirectErr);
+          setErrorMsg(formatted.message);
+          setErrorCode(formatted.code);
+          setShowOpenFullTab(formatted.showOpenFullTab);
+          setShowRedirectFallback(formatted.showRedirectFallback);
+          return;
+        }
+      }
+      const formatted = formatAuthError(err);
+      setErrorMsg(formatted.message);
+      setErrorCode(formatted.code);
+      setShowOpenFullTab(formatted.showOpenFullTab || isInIframe);
+      setShowRedirectFallback(formatted.showRedirectFallback);
     } finally {
+      clearWatchdog();
+      setBusy(false);
+    }
+  };
+
+  const handleGoogleRedirect = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    setErrorCode(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      const formatted = formatAuthError(err);
+      setErrorMsg(formatted.message);
+      setErrorCode(formatted.code);
       setBusy(false);
     }
   };
@@ -49,34 +255,34 @@ export function AuthGateScreen() {
     const digits = phoneInput.replace(/\D/g, '');
     if (digits.length < 8 || digits.length > 13) {
       setErrorMsg('सही मोबाइल नंबर डालें (जैसे 10 अंकों का नंबर)।');
+      setErrorCode(null);
       return;
     }
 
-    const fullNumber = `${countryCode.startsWith('+') ? countryCode : `+${countryCode}`}${digits}`;
+    const cleanCode = countryCode.trim();
+    const fullNumber = `${cleanCode.startsWith('+') ? cleanCode : `+${cleanCode}`}${digits}`;
     setBusy(true);
     setErrorMsg(null);
+    setErrorCode(null);
+    setShowOpenFullTab(false);
+    setShowRedirectFallback(false);
 
     try {
-      if (!recaptchaRef.current) {
-        recaptchaRef.current = new RecaptchaVerifier(auth, 'ludo-phone-recaptcha', {
-          size: 'invisible',
-        });
-      }
-      const result = await signInWithPhoneNumber(auth, fullNumber, recaptchaRef.current);
+      clearRecaptcha();
+      const verifier = new RecaptchaVerifier(auth, 'ludo-phone-recaptcha', {
+        size: 'invisible',
+      });
+      recaptchaRef.current = verifier;
+      await verifier.render();
+      const result = await signInWithPhoneNumber(auth, fullNumber, verifier);
       setConfirmation(result);
     } catch (err) {
-      if (recaptchaRef.current) {
-        recaptchaRef.current.clear();
-        recaptchaRef.current = null;
-      }
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('operation-not-allowed')) {
-        setErrorMsg(
-          'फ़ोन OTP अभी Firebase Console में चालू नहीं है — कृपया Google से लॉगिन करें या Firebase Auth में Phone Sign-in चालू करें।'
-        );
-      } else {
-        setErrorMsg(msg || 'OTP भेजने में समस्या आई, नंबर जांचकर दोबारा प्रयास करें।');
-      }
+      clearRecaptcha();
+      const formatted = formatAuthError(err);
+      setErrorMsg(formatted.message);
+      setErrorCode(formatted.code);
+      setShowOpenFullTab(formatted.showOpenFullTab);
+      setShowRedirectFallback(formatted.showRedirectFallback);
     } finally {
       setBusy(false);
     }
@@ -91,10 +297,15 @@ export function AuthGateScreen() {
 
     setBusy(true);
     setErrorMsg(null);
+    setErrorCode(null);
+    setShowOpenFullTab(false);
     try {
       await confirmation.confirm(otpInput.trim());
-    } catch {
-      setErrorMsg('गलत या पुराना OTP है, कृपया दोबारा जांचें।');
+    } catch (err) {
+      const formatted = formatAuthError(err);
+      setErrorMsg(formatted.message);
+      setErrorCode(formatted.code);
+      setShowOpenFullTab(formatted.showOpenFullTab);
     } finally {
       setBusy(false);
     }
@@ -147,6 +358,9 @@ export function AuthGateScreen() {
             onClick={() => {
               setTab('google');
               setErrorMsg(null);
+              setErrorCode(null);
+              setShowOpenFullTab(false);
+              setShowRedirectFallback(false);
             }}
             className={`min-h-[44px] rounded-lg px-3 text-xs font-bold transition-colors ${
               tab === 'google'
@@ -161,6 +375,9 @@ export function AuthGateScreen() {
             onClick={() => {
               setTab('phone');
               setErrorMsg(null);
+              setErrorCode(null);
+              setShowOpenFullTab(false);
+              setShowRedirectFallback(false);
             }}
             className={`min-h-[44px] rounded-lg px-3 text-xs font-bold transition-colors ${
               tab === 'phone'
@@ -183,6 +400,19 @@ export function AuthGateScreen() {
               <LogIn className="h-4 w-4" aria-hidden="true" />
               <span>{busy ? 'लॉगिन हो रहा है...' : 'Google से तुरंत लॉगिन करें'}</span>
             </button>
+
+            {isInIframe && (
+              <a
+                href={currentPageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#E5B94C]/35 bg-[#18100C] px-3 text-xs font-semibold text-[#F6D57A] hover:border-[#E5B94C]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>पॉपअप ब्लॉक हो तो पूरे ब्राउज़र में खोलें</span>
+              </a>
+            )}
+
             <p className="text-center text-[11px] text-[#C5B193]">
               एक क्लिक में सुरक्षित लॉगिन — फिर अपना नाम, जेंडर व फोटो सेट करें।
             </p>
@@ -225,6 +455,10 @@ export function AuthGateScreen() {
               <Phone className="h-4 w-4" aria-hidden="true" />
               <span>{busy ? 'OTP भेजा जा रहा है...' : 'OTP भेजें'}</span>
             </button>
+
+            <p className="text-center text-[11px] leading-relaxed text-[#C5B193]">
+              फ़ोन OTP के लिए Firebase Console में Phone Sign-in चालू होना जरूरी है। तुरंत खेलने के लिए Google से लॉगिन करें।
+            </p>
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="mt-5 space-y-3">
@@ -254,6 +488,8 @@ export function AuthGateScreen() {
                   setConfirmation(null);
                   setOtpInput('');
                   setErrorMsg(null);
+                  setErrorCode(null);
+                  setShowOpenFullTab(false);
                 }}
                 className="min-h-[46px] rounded-xl border border-white/15 bg-[#18100C] px-3 text-xs font-semibold text-[#D5C3A5]"
               >
@@ -272,12 +508,51 @@ export function AuthGateScreen() {
         )}
 
         {errorMsg && (
-          <p className="mt-3 rounded-lg border border-[#F06A6A]/35 bg-[#3B1B1B]/60 px-3 py-2 text-xs leading-relaxed text-[#F7B6B6]">
-            {errorMsg}
-          </p>
+          <div className="mt-3 space-y-2 rounded-lg border border-[#F06A6A]/35 bg-[#3B1B1B]/60 px-3 py-2.5 text-xs leading-relaxed text-[#F7B6B6]">
+            <p>{errorMsg}</p>
+            {errorCode && (
+              <p className="font-mono text-[10px] text-[#F7B6B6]/75">
+                कोड: {errorCode}
+              </p>
+            )}
+            {showOpenFullTab && (
+              <a
+                href={currentPageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#E5B94C] px-3 text-xs font-bold text-[#1A110B] hover:bg-[#EEC662]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>नए टैब में खोलकर लॉगिन करें</span>
+              </a>
+            )}
+            {showRedirectFallback && (
+              <button
+                type="button"
+                onClick={() => void handleGoogleRedirect()}
+                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#E5B94C] px-3 text-xs font-bold text-[#1A110B] hover:bg-[#EEC662]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>रीडायरेक्ट से लॉगिन करें</span>
+              </button>
+            )}
+          </div>
         )}
 
-        <div id="ludo-phone-recaptcha" />
+        {onContinueOffline && (
+          <div className="mt-4 border-t border-white/10 pt-3">
+            <button
+              type="button"
+              onClick={onContinueOffline}
+              className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#18100C] px-3 text-xs font-semibold text-[#EADCC4] hover:border-[#E5B94C]/45 hover:text-[#FAF4E6]"
+            >
+              <Play className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
+              <span>बिना लॉगिन ऑफ़लाइन खेलें (बॉट / लोकल)</span>
+            </button>
+          </div>
+        )}
+
+        <div id="ludo-phone-recaptcha" ref={recaptchaContainerRef} />
       </div>
     </div>
   );

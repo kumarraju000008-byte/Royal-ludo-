@@ -50,7 +50,12 @@ export async function fetchPlayerCard(uid: string): Promise<PlayerCardData | nul
   if (cached) return cached;
 
   try {
-    const snap = await getDoc(doc(db, 'playerCards', uid));
+    const snap = await Promise.race([
+      getDoc(doc(db, 'playerCards', uid)),
+      new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error('profile-fetch-timeout')), 5000)
+      ),
+    ]);
     if (!snap.exists()) return null;
     const raw = snap.data();
     const card: PlayerCardData = {
@@ -64,6 +69,9 @@ export async function fetchPlayerCard(uid: string): Promise<PlayerCardData | nul
     cardCache.set(uid, card);
     return card;
   } catch (err) {
+    if (err instanceof Error && err.message === 'profile-fetch-timeout') {
+      return null;
+    }
     handleFirestoreError(err, OperationType.GET, `playerCards/${uid}`);
   }
 }
@@ -117,15 +125,20 @@ export async function ensurePrivateUserRecord(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } else if (snap.data().displayName !== safeName) {
-      await setDoc(
-        profileRef,
-        {
-          displayName: safeName,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+    } else {
+      const existingData = snap.data();
+      const missingPhoneField = typeof existingData.phoneNumber !== 'string';
+      if (existingData.displayName !== safeName || missingPhoneField) {
+        await setDoc(
+          profileRef,
+          {
+            displayName: safeName,
+            ...(missingPhoneField ? { phoneNumber: '' } : {}),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
@@ -158,7 +171,11 @@ export async function savePlayerProfile(options: {
   };
 
   try {
-    await ensurePrivateUserRecord(options.user, safeName);
+    try {
+      await ensurePrivateUserRecord(options.user, safeName);
+    } catch {
+      // Do not block public player card creation if legacy /users doc differs
+    }
     await setDoc(doc(db, 'playerCards', options.user.uid), {
       ...card,
       updatedAt: serverTimestamp(),
@@ -200,6 +217,9 @@ export async function compressProfileImage(file: File): Promise<string> {
   let compressed = canvas.toDataURL('image/jpeg', 0.72);
   if (compressed.length > 55000) {
     compressed = canvas.toDataURL('image/jpeg', 0.5);
+  }
+  if (compressed.length > 55000) {
+    compressed = canvas.toDataURL('image/jpeg', 0.3);
   }
   if (compressed.length > 58000) {
     throw new Error('फोटो बहुत बड़ी है, कृपया कोई छोटी फोटो चुनें।');

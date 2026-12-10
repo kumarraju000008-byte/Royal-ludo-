@@ -118,6 +118,7 @@ export default function App() {
   // Auth, Player Profile & Online Matchmaking State
   const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [guestOfflineMode, setGuestOfflineMode] = useState<boolean>(false);
   const [myProfile, setMyProfile] = useState<PlayerCardData | null>(null);
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
@@ -156,6 +157,7 @@ export default function App() {
       return;
     }
 
+    setGuestOfflineMode(false);
     setProfileLoading(true);
     fetchPlayerCard(authUser.uid)
       .then((card) => {
@@ -834,7 +836,7 @@ export default function App() {
   // Keyboard shortcuts across screens
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!authUser || profileModalOpen) return;
+      if ((!authUser && !guestOfflineMode) || profileModalOpen) return;
 
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         if (e.key === 'Enter' && gameScreen === 'TITLE_MENU' && !onlineLobbyOpen) {
@@ -917,6 +919,7 @@ export default function App() {
     diceValue,
     executeMove,
     gameScreen,
+    guestOfflineMode,
     handleRollDice,
     legalMoves,
     onlineLobbyOpen,
@@ -981,15 +984,25 @@ export default function App() {
           </svg>
           <p className="text-sm font-semibold text-[#F6D57A]">रॉयल लूडो लोड हो रहा है...</p>
         </div>
-      ) : !authUser ? (
-        <AuthGateScreen />
+      ) : !authUser && !guestOfflineMode ? (
+        <AuthGateScreen onContinueOffline={() => setGuestOfflineMode(true)} />
       ) : gameScreen === 'TITLE_MENU' ? (
         <TitleScreen
           seats={seats}
           onUpdateSeats={setSeats}
           onStartGame={startOfflineMatch}
-          onOpenOnlineLobby={() => setOnlineLobbyOpen(true)}
+          onOpenOnlineLobby={() => {
+            if (!authUser) {
+              setGuestOfflineMode(false);
+              return;
+            }
+            setOnlineLobbyOpen(true);
+          }}
           onOpenProfile={() => {
+            if (!authUser) {
+              setGuestOfflineMode(false);
+              return;
+            }
             setRequireProfileSetup(false);
             setProfileModalOpen(true);
           }}
@@ -998,7 +1011,13 @@ export default function App() {
           onToggleMute={() => setMuted((m) => !m)}
           musicEnabled={musicEnabled}
           onToggleMusic={() => setMusicEnabled((prev) => !prev)}
-          onOpenChat={() => setChatOpen(true)}
+          onOpenChat={() => {
+            if (!authUser) {
+              setGuestOfflineMode(false);
+              return;
+            }
+            setChatOpen(true);
+          }}
           unreadChatCount={unreadChatCount}
           voiceActive={voiceActive}
           voicePeerCount={voicePeerCount}

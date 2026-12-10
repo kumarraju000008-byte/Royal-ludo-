@@ -215,12 +215,22 @@ service cloud.firestore {
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
         && incoming().uid == existing().uid
         && incoming().email == existing().email
-        && incoming().phoneNumber == existing().phoneNumber
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            && ('phoneNumber' in existing())
+            && incoming().phoneNumber == existing().phoneNumber
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phoneNumber', 'updatedAt'])
+            && !('phoneNumber' in existing())
+            && incoming().phoneNumber == ''
+          )
+        );
       allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
     }
 

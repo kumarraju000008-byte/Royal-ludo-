@@ -90,8 +90,15 @@ export function ProfileSetupModal({
         avatarPhoto,
       });
       onSaved(saved);
-    } catch {
-      setErrorMsg('प्रोफाइल सेव नहीं हो सकी, कृपया दोबारा कोशिश करें।');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+        setErrorMsg(
+          'प्रोफाइल सेव करने की अनुमति नहीं मिली (आपका ईमेल या फ़ोन नंबर वेरिफाइड नहीं है या कनेक्शन बाधित है)।'
+        );
+      } else {
+        setErrorMsg('प्रोफाइल सेव नहीं हो सकी, कृपया इंटरनेट जांचकर दोबारा कोशिश करें।');
+      }
     } finally {
       setSaving(false);
     }

@@ -165,10 +165,12 @@ export function TitleScreen({
           <PlayerAvatar card={playerProfile} size="sm" />
           <div className="min-w-0">
             <span className="block max-w-[96px] sm:max-w-[140px] truncate text-xs font-bold text-[#FAF4E6]">
-              {playerProfile?.displayName || 'प्रोफाइल'}
+              {playerProfile?.displayName || 'लॉगिन करें'}
             </span>
             <span className="block text-[10px] text-[#C5B193]">
-              {getGenderLabel(playerProfile?.gender) || 'प्रोफाइल बदलें'}
+              {playerProfile
+                ? getGenderLabel(playerProfile.gender) || 'प्रोफाइल बदलें'
+                : 'ऑनलाइन व प्रोफाइल'}
             </span>
           </div>
         </button>
