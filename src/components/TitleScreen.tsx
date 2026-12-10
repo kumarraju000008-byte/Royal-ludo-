@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, MessageSquare, Mic, PhoneCall, Play, User, Volume2, VolumeX } from 'lucide-react';
+import { Bot, MessageSquare, Mic, Music, PhoneCall, Play, User, Volume2, VolumeX } from 'lucide-react';
 import {
   PLAYER_META,
   PLAYER_ORDER,
@@ -8,6 +8,7 @@ import {
   SeatType,
   createInitialTokens,
 } from '../game/ludoEngine';
+import { AdBannerSlot } from './AdBannerSlot';
 import { LegalInfoModal } from './LegalInfoModal';
 import { LudoBoard } from './LudoBoard';
 import { OfflineIndicator } from './OfflineIndicator';
@@ -19,6 +20,8 @@ interface TitleScreenProps {
   onStartGame: () => void;
   muted: boolean;
   onToggleMute: () => void;
+  musicEnabled: boolean;
+  onToggleMusic: () => void;
   onOpenChat: () => void;
   unreadChatCount?: number;
   voiceActive?: boolean;
@@ -54,6 +57,8 @@ export function TitleScreen({
   onStartGame,
   muted,
   onToggleMute,
+  musicEnabled,
+  onToggleMusic,
   onOpenChat,
   unreadChatCount = 0,
   voiceActive = false,
@@ -138,16 +143,33 @@ export function TitleScreen({
 
           <button
             type="button"
+            onClick={onToggleMusic}
+            aria-label={musicEnabled ? 'संगीत बंद करें' : 'संगीत चालू करें'}
+            className={`flex min-h-[44px] items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0 ${
+              musicEnabled
+                ? 'border-[#E5B94C]/45 bg-[#2A1D15]/95 text-[#F6D57A] hover:border-[#E5B94C]'
+                : 'border-[#E5B94C]/20 bg-[#241913]/85 text-[#B5A183] hover:border-[#E5B94C]/50'
+            }`}
+          >
+            <Music
+              className={`h-4 w-4 ${musicEnabled ? 'text-[#E5B94C]' : 'text-[#9D8A70]'}`}
+              aria-hidden="true"
+            />
+            <span>{musicEnabled ? 'संगीत' : 'बंद'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'आवाज़ चालू करें' : 'आवाज़ बंद करें'}
-            className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E5B94C]/25 bg-[#241913]/85 px-3 text-xs font-medium text-[#F5EAD3] transition-colors hover:border-[#E5B94C]/60 hover:bg-[#2F2119] focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0"
+            className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#E5B94C]/25 bg-[#241913]/85 px-2.5 sm:px-3 text-xs font-medium text-[#F5EAD3] transition-colors hover:border-[#E5B94C]/60 hover:bg-[#2F2119] focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0"
           >
             {muted ? (
               <VolumeX className="h-4 w-4 text-[#D5C3A5]" aria-hidden="true" />
             ) : (
               <Volume2 className="h-4 w-4 text-[#E5B94C]" aria-hidden="true" />
             )}
-            <span>{muted ? 'म्यूट' : 'आवाज़'}</span>
+            <span className="hidden sm:inline">{muted ? 'म्यूट' : 'आवाज़'}</span>
           </button>
         </div>
       </div>
@@ -313,6 +335,9 @@ export function TitleScreen({
               })}
             </div>
           </div>
+
+          {/* Optional Front-Page AdSense Banner (renders only when configured) */}
+          <AdBannerSlot slotId={import.meta.env.VITE_ADSENSE_HOME_SLOT_ID} />
 
           {/* Controls Hint + Legal Info Links */}
           <div className="flex flex-col gap-2">

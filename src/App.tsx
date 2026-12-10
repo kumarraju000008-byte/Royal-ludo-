@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MessageSquare, Mic, Pause, Volume2, VolumeX } from 'lucide-react';
+import { MessageSquare, Mic, Music, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PauseModal, VictoryModal } from './components/GameModals';
 import { LudoBoard } from './components/LudoBoard';
@@ -23,6 +23,7 @@ import {
   getLegalMoves,
   getTokenBoardXY,
 } from './game/ludoEngine';
+import { bgMusic } from './game/bgMusic';
 import { soundFx } from './game/soundFx';
 
 type GameScreen = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
@@ -50,6 +51,14 @@ function getInitialMuted(): boolean {
   }
 }
 
+function getInitialMusicEnabled(): boolean {
+  try {
+    return localStorage.getItem('royal-ludo-music') !== '0';
+  } catch {
+    return true;
+  }
+}
+
 export default function App() {
   const [gameScreen, setGameScreen] = useState<GameScreen>('TITLE_MENU');
   const [seats, setSeats] = useState<SeatConfig[]>(DEFAULT_SEATS);
@@ -70,6 +79,7 @@ export default function App() {
   const [winnerColor, setWinnerColor] = useState<PlayerColor | null>(null);
   const [standings, setStandings] = useState<PlayerColor[]>([]);
   const [muted, setMuted] = useState<boolean>(getInitialMuted);
+  const [musicEnabled, setMusicEnabled] = useState<boolean>(getInitialMusicEnabled);
   const [chatOpen, setChatOpen] = useState<boolean>(false);
   const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
   const [voiceActive, setVoiceActive] = useState<boolean>(false);
@@ -91,6 +101,31 @@ export default function App() {
       // Ignore storage failures
     }
   }, [muted]);
+
+  useEffect(() => {
+    bgMusic.setEnabled(musicEnabled);
+    try {
+      localStorage.setItem('royal-ludo-music', musicEnabled ? '1' : '0');
+    } catch {
+      // Ignore storage failures
+    }
+  }, [musicEnabled]);
+
+  useEffect(() => {
+    bgMusic.setDucked(voiceActive);
+  }, [voiceActive]);
+
+  useEffect(() => {
+    const handleUnlock = () => {
+      bgMusic.unlock();
+    };
+    window.addEventListener('pointerdown', handleUnlock, { once: true });
+    window.addEventListener('keydown', handleUnlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, []);
 
   const activeSeats = useMemo(
     () => seats.filter((s) => s.type !== 'off'),
@@ -585,6 +620,8 @@ export default function App() {
           onStartGame={startMatch}
           muted={muted}
           onToggleMute={() => setMuted((m) => !m)}
+          musicEnabled={musicEnabled}
+          onToggleMusic={() => setMusicEnabled((prev) => !prev)}
           onOpenChat={() => setChatOpen(true)}
           unreadChatCount={unreadChatCount}
           voiceActive={voiceActive}
@@ -660,6 +697,18 @@ export default function App() {
             </span>
           </button>
           <PWAInstallButton compact />
+          <button
+            type="button"
+            onClick={() => setMusicEnabled((prev) => !prev)}
+            aria-label={musicEnabled ? 'संगीत बंद करें' : 'संगीत चालू करें'}
+            className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-[#E5B94C] ${
+              musicEnabled
+                ? 'border-[#E5B94C]/45 bg-[#2A1D15]/95 text-[#E5B94C] hover:border-[#E5B94C]'
+                : 'border-[#E5B94C]/20 bg-[#241913]/90 text-[#8F7C61] hover:border-[#E5B94C]/50'
+            }`}
+          >
+            <Music className="h-4 w-4" aria-hidden="true" />
+          </button>
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
