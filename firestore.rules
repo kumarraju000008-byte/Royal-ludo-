@@ -14,6 +14,13 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true
+        || (request.auth.token.phone_number is string && request.auth.token.phone_number.size() >= 6)
+      );
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -35,12 +42,26 @@ service cloud.firestore {
     }
 
     function isValidUserProfile(data, userId) {
-      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'phoneNumber', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phoneNumber', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
-        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.email is string && data.email.size() <= 120
+        && data.phoneNumber is string && data.phoneNumber.size() <= 24
+        && (data.email.size() >= 3 || data.phoneNumber.size() >= 6)
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerCard(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'gender', 'avatarType', 'avatarEmoji', 'avatarPhoto', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'gender', 'avatarType', 'avatarEmoji', 'avatarPhoto', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.gender is string && data.gender in ['male', 'female', 'other', 'unspecified']
+        && data.avatarType is string && data.avatarType in ['emoji', 'photo']
+        && data.avatarEmoji is string && data.avatarEmoji.size() >= 1 && data.avatarEmoji.size() <= 16
+        && data.avatarPhoto is string && data.avatarPhoto.size() <= 60000
         && data.updatedAt is timestamp;
     }
 
@@ -100,6 +121,69 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSeatEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['uid', 'name', 'isBot', 'active'])
+        && entry.keys().hasOnly(['uid', 'name', 'isBot', 'active'])
+        && entry.uid is string && entry.uid.size() <= 128
+        && entry.name is string && entry.name.size() >= 1 && entry.name.size() <= 40
+        && entry.isBot is bool
+        && entry.active is bool;
+    }
+
+    function isValidTokenList(arr) {
+      return arr is list
+        && arr.size() == 4
+        && arr[0] is int && arr[0] >= -1 && arr[0] <= 56
+        && arr[1] is int && arr[1] >= -1 && arr[1] <= 56
+        && arr[2] is int && arr[2] >= -1 && arr[2] <= 56
+        && arr[3] is int && arr[3] >= -1 && arr[3] <= 56;
+    }
+
+    function isValidOnlineMatch(data, matchId) {
+      return data.keys().hasAll([
+          'matchId', 'isPublic', 'hostUid', 'maxPlayers', 'status',
+          'seatOrder', 'playerUids', 'seats', 'tokens',
+          'currentPlayer', 'turnPhase', 'diceValue', 'consecutiveSixes',
+          'winnerColor', 'lastActionText', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'matchId', 'isPublic', 'hostUid', 'maxPlayers', 'status',
+          'seatOrder', 'playerUids', 'seats', 'tokens',
+          'currentPlayer', 'turnPhase', 'diceValue', 'consecutiveSixes',
+          'winnerColor', 'lastActionText', 'createdAt', 'updatedAt'
+        ])
+        && data.matchId is string && data.matchId == matchId && isValidRoomId(data.matchId)
+        && data.isPublic is bool
+        && data.hostUid is string && isValidId(data.hostUid)
+        && data.maxPlayers is int && data.maxPlayers in [2, 4]
+        && data.status is string && data.status in ['waiting', 'playing', 'finished']
+        && data.seatOrder is list && data.seatOrder.size() in [2, 4] && data.seatOrder[0] is string
+        && data.playerUids is list && data.playerUids.size() >= 1 && data.playerUids.size() <= 4 && data.playerUids[0] is string
+        && data.seats is map
+        && data.seats.keys().hasAll(['red', 'green', 'yellow', 'blue'])
+        && data.seats.keys().hasOnly(['red', 'green', 'yellow', 'blue'])
+        && isValidSeatEntry(data.seats.red)
+        && isValidSeatEntry(data.seats.green)
+        && isValidSeatEntry(data.seats.yellow)
+        && isValidSeatEntry(data.seats.blue)
+        && data.tokens is map
+        && data.tokens.keys().hasAll(['red', 'green', 'yellow', 'blue'])
+        && data.tokens.keys().hasOnly(['red', 'green', 'yellow', 'blue'])
+        && isValidTokenList(data.tokens.red)
+        && isValidTokenList(data.tokens.green)
+        && isValidTokenList(data.tokens.yellow)
+        && isValidTokenList(data.tokens.blue)
+        && data.currentPlayer is string && data.currentPlayer in ['red', 'green', 'yellow', 'blue']
+        && data.turnPhase is string && data.turnPhase in ['AWAIT_ROLL', 'AWAIT_MOVE']
+        && data.diceValue is int && data.diceValue >= 1 && data.diceValue <= 6
+        && data.consecutiveSixes is int && data.consecutiveSixes >= 0 && data.consecutiveSixes <= 3
+        && data.winnerColor is string && data.winnerColor in ['none', 'red', 'green', 'yellow', 'blue']
+        && data.lastActionText is string && data.lastActionText.size() >= 1 && data.lastActionText.size() <= 140
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function roomExists(roomId) {
       return exists(/databases/$(database)/documents/rooms/$(roomId));
     }
@@ -121,34 +205,54 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
-      allow create: if isEmailVerified()
+      allow create: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isEmailVerified()
+      allow update: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
         && incoming().uid == existing().uid
         && incoming().email == existing().email
+        && incoming().phoneNumber == existing().phoneNumber
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isEmailVerified() && isValidId(userId) && isOwner(userId);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // Public Non-PII Player Cards (Name, Gender, Emoji / Avatar Photo)
+    match /playerCards/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerCard(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerCard(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'gender', 'avatarType', 'avatarEmoji', 'avatarPhoto', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
     }
 
     // Chat Rooms
     match /rooms/{roomId} {
       allow get: if isSignedIn() && isValidRoomId(roomId);
       allow list: if isSignedIn() && (existing().isPublic == true || existing().ownerId == request.auth.uid);
-      allow create: if isEmailVerified()
+      allow create: if isVerifiedUser()
         && isValidRoomId(roomId)
         && isValidRoom(incoming(), roomId)
         && incoming().createdAt == request.time
         && (roomId != 'lounge' || incoming().isPublic == true);
-      allow update: if isEmailVerified()
+      allow update: if isVerifiedUser()
         && isValidRoomId(roomId)
         && existing().ownerId == request.auth.uid
         && isValidRoom(incoming(), roomId)
@@ -157,7 +261,7 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().isPublic == existing().isPublic
         && incoming().createdAt == existing().createdAt;
-      allow delete: if isEmailVerified()
+      allow delete: if isVerifiedUser()
         && isValidRoomId(roomId)
         && existing().ownerId == request.auth.uid
         && roomId != 'lounge';
@@ -170,15 +274,15 @@ service cloud.firestore {
           && isRoomAccessible(roomId);
         allow list: if isSignedIn()
           && isRoomAccessible(roomId);
-        allow create: if isEmailVerified()
+        allow create: if isVerifiedUser()
           && isValidRoomId(roomId)
           && isValidId(memberId)
           && memberId == request.auth.uid
-          && roomExists(roomId)
+          && (roomExists(roomId) || existsAfter(/databases/$(database)/documents/rooms/$(roomId)))
           && isValidMember(incoming(), roomId, memberId)
           && incoming().joinedAt == request.time;
         allow update: if false;
-        allow delete: if isEmailVerified()
+        allow delete: if isVerifiedUser()
           && isValidRoomId(roomId)
           && isValidId(memberId)
           && memberId == request.auth.uid;
@@ -192,14 +296,14 @@ service cloud.firestore {
           && isRoomAccessible(roomId);
         allow list: if isSignedIn()
           && isRoomAccessible(roomId);
-        allow create: if isEmailVerified()
+        allow create: if isVerifiedUser()
           && isValidRoomId(roomId)
           && isValidId(messageId)
           && isRoomAccessible(roomId)
           && isValidMessage(incoming(), roomId)
           && incoming().createdAt == request.time;
         allow update: if false;
-        allow delete: if isEmailVerified()
+        allow delete: if isVerifiedUser()
           && isValidRoomId(roomId)
           && isValidId(messageId)
           && existing().senderUid == request.auth.uid;
@@ -213,14 +317,14 @@ service cloud.firestore {
           && isRoomAccessible(roomId);
         allow list: if isSignedIn()
           && isRoomAccessible(roomId);
-        allow create: if isEmailVerified()
+        allow create: if isVerifiedUser()
           && isValidRoomId(roomId)
           && isValidId(peerId)
           && peerId == request.auth.uid
           && isRoomAccessible(roomId)
           && isValidVoicePeer(incoming(), roomId, peerId)
           && incoming().joinedAt == request.time;
-        allow update: if isEmailVerified()
+        allow update: if isVerifiedUser()
           && isValidRoomId(roomId)
           && isValidId(peerId)
           && peerId == request.auth.uid
@@ -231,7 +335,7 @@ service cloud.firestore {
           && incoming().roomId == existing().roomId
           && incoming().displayName == existing().displayName
           && incoming().joinedAt == existing().joinedAt;
-        allow delete: if isEmailVerified()
+        allow delete: if isVerifiedUser()
           && isValidRoomId(roomId)
           && isValidId(peerId)
           && peerId == request.auth.uid;
@@ -247,18 +351,95 @@ service cloud.firestore {
         allow list: if isSignedIn()
           && existing().toUid == request.auth.uid
           && isRoomAccessible(roomId);
-        allow create: if isEmailVerified()
+        allow create: if isVerifiedUser()
           && isValidRoomId(roomId)
           && isValidId(signalId)
           && isRoomAccessible(roomId)
           && isValidVoiceSignal(incoming(), roomId)
           && incoming().createdAt == request.time;
         allow update: if false;
-        allow delete: if isEmailVerified()
+        allow delete: if isVerifiedUser()
           && isValidRoomId(roomId)
           && isValidId(signalId)
           && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
       }
+    }
+
+    // Online Multiplayer Ludo Matches (Private Rooms & Public Matchmaking)
+    match /matches/{matchId} {
+      allow get: if isSignedIn()
+        && isValidRoomId(matchId)
+        && (
+          existing().isPublic == true
+          || existing().status == 'waiting'
+          || request.auth.uid in existing().playerUids
+        );
+      allow list: if isSignedIn()
+        && (existing().isPublic == true || request.auth.uid in existing().playerUids);
+      allow create: if isVerifiedUser()
+        && isValidRoomId(matchId)
+        && isValidOnlineMatch(incoming(), matchId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().playerUids.size() == 1
+        && request.auth.uid in incoming().playerUids
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidRoomId(matchId)
+        && isValidOnlineMatch(incoming(), matchId)
+        && incoming().matchId == existing().matchId
+        && incoming().isPublic == existing().isPublic
+        && incoming().hostUid == existing().hostUid
+        && incoming().maxPlayers == existing().maxPlayers
+        && incoming().seatOrder == existing().seatOrder
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Join a waiting match
+          (
+            existing().status == 'waiting'
+            && !(request.auth.uid in existing().playerUids)
+            && existing().playerUids.size() < existing().maxPlayers
+            && incoming().diff(existing()).affectedKeys().hasOnly(['playerUids', 'seats', 'status', 'lastActionText', 'updatedAt'])
+            && incoming().playerUids.size() == existing().playerUids.size() + 1
+            && incoming().playerUids.hasAll(existing().playerUids)
+            && request.auth.uid in incoming().playerUids
+            && incoming().status in ['waiting', 'playing']
+          )
+          // Action 2: Host starts waiting match (filling remaining slots with bots if needed)
+          || (
+            existing().status == 'waiting'
+            && existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['seats', 'status', 'currentPlayer', 'turnPhase', 'lastActionText', 'updatedAt'])
+            && incoming().status == 'playing'
+          )
+          // Action 3: Player leaves a waiting match before game starts
+          || (
+            existing().status == 'waiting'
+            && request.auth.uid in existing().playerUids
+            && existing().playerUids.size() > 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['playerUids', 'seats', 'lastActionText', 'updatedAt'])
+            && !(request.auth.uid in incoming().playerUids)
+            && incoming().playerUids.size() == existing().playerUids.size() - 1
+          )
+          // Action 4: Active turn player (or host for bot seats) commits dice roll / move
+          || (
+            existing().status == 'playing'
+            && request.auth.uid in existing().playerUids
+            && (
+              existing().seats[existing().currentPlayer].uid == request.auth.uid
+              || (existing().seats[existing().currentPlayer].isBot == true && existing().hostUid == request.auth.uid)
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'tokens', 'currentPlayer', 'turnPhase', 'diceValue',
+              'consecutiveSixes', 'status', 'winnerColor', 'lastActionText', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidRoomId(matchId)
+        && existing().hostUid == request.auth.uid;
     }
   }
 }

@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';
 import { MessageSquare, Mic, Music, Pause, Volume2, VolumeX } from 'lucide-react';
+import { AuthGateScreen } from './components/AuthGateScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PauseModal, VictoryModal } from './components/GameModals';
 import { LudoBoard } from './components/LudoBoard';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OnlineChatDrawer } from './components/OnlineChatDrawer';
+import { OnlineLobbyModal } from './components/OnlineLobbyModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { PlayerAvatar } from './components/PlayerAvatar';
 import { PlayerSeatCard } from './components/PlayerSeatCard';
+import { ProfileSetupModal } from './components/ProfileSetupModal';
 import { TactileDice } from './components/TactileDice';
 import { TitleScreen } from './components/TitleScreen';
+import { auth } from './firebase';
+import { bgMusic } from './game/bgMusic';
 import {
   LegalMove,
   PLAYER_META,
@@ -23,11 +30,24 @@ import {
   getLegalMoves,
   getTokenBoardXY,
 } from './game/ludoEngine';
-import { bgMusic } from './game/bgMusic';
+import {
+  OnlineMatchData,
+  arraysToTokensRecord,
+  commitOnlineTurnState,
+  onlineSeatsToConfigs,
+  subscribeToOnlineMatch,
+  tokensRecordToArrays,
+} from './game/onlineMatchService';
+import {
+  PlayerCardData,
+  fetchPlayerCard,
+  fetchPlayerCardsBatch,
+} from './game/playerProfileService';
 import { soundFx } from './game/soundFx';
 
 type GameScreen = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 type TurnPhase = 'AWAIT_ROLL' | 'ROLLING' | 'AWAIT_MOVE' | 'ANIMATING';
+type PlayMode = 'offline' | 'online';
 
 interface CaptureBurst {
   id: number;
@@ -59,8 +79,18 @@ function getInitialMusicEnabled(): boolean {
   }
 }
 
+function getInitialRoomCodeFromUrl(): string {
+  try {
+    const code = new URLSearchParams(window.location.search).get('room');
+    return code ? code.trim().toUpperCase().slice(0, 32) : '';
+  } catch {
+    return '';
+  }
+}
+
 export default function App() {
   const [gameScreen, setGameScreen] = useState<GameScreen>('TITLE_MENU');
+  const [playMode, setPlayMode] = useState<PlayMode>('offline');
   const [seats, setSeats] = useState<SeatConfig[]>(DEFAULT_SEATS);
   const [tokens, setTokens] = useState<Record<PlayerColor, TokenState[]>>(() =>
     createInitialTokens(PLAYER_ORDER)
@@ -73,7 +103,7 @@ export default function App() {
   const [diceValue, setDiceValue] = useState<number>(6);
   const [consecutiveSixes, setConsecutiveSixes] = useState<number>(0);
   const [legalMoves, setLegalMoves] = useState<LegalMove[]>([]);
-  const [statusMessage, setStatusMessage] = useState<string>('Roll the dice to begin');
+  const [statusMessage, setStatusMessage] = useState<string>('पासा घुमाकर खेल शुरू करें');
   const [eventFeed, setEventFeed] = useState<string[]>([]);
   const [captureBursts, setCaptureBursts] = useState<CaptureBurst[]>([]);
   const [winnerColor, setWinnerColor] = useState<PlayerColor | null>(null);
@@ -85,13 +115,98 @@ export default function App() {
   const [voiceActive, setVoiceActive] = useState<boolean>(false);
   const [voicePeerCount, setVoicePeerCount] = useState<number>(0);
 
+  // Auth, Player Profile & Online Matchmaking State
+  const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [myProfile, setMyProfile] = useState<PlayerCardData | null>(null);
+  const [profileLoading, setProfileLoading] = useState<boolean>(false);
+  const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
+  const [requireProfileSetup, setRequireProfileSetup] = useState<boolean>(false);
+  const [matchCardsByUid, setMatchCardsByUid] = useState<Record<string, PlayerCardData>>({});
+  const [initialRoomCode] = useState<string>(getInitialRoomCodeFromUrl);
+  const [onlineLobbyOpen, setOnlineLobbyOpen] = useState<boolean>(() => Boolean(getInitialRoomCodeFromUrl()));
+  const [activeOnlineMatchId, setActiveOnlineMatchId] = useState<string | null>(null);
+  const [onlineMatch, setOnlineMatch] = useState<OnlineMatchData | null>(null);
+
   const matchSessionRef = useRef<number>(0);
   const timersRef = useRef<number[]>([]);
   const tokensRef = useRef(tokens);
+  const lastRemoteSyncKeyRef = useRef<string>('');
 
   useEffect(() => {
     tokensRef.current = tokens;
   }, [tokens]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!authUser) {
+      setMyProfile(null);
+      setProfileLoading(false);
+      setProfileModalOpen(false);
+      setRequireProfileSetup(false);
+      setMatchCardsByUid({});
+      return;
+    }
+
+    setProfileLoading(true);
+    fetchPlayerCard(authUser.uid)
+      .then((card) => {
+        if (!active) return;
+        if (card) {
+          setMyProfile(card);
+          setRequireProfileSetup(false);
+          setSeats((prev) =>
+            prev.map((s) =>
+              s.color === 'red' && s.name === 'Player 1'
+                ? { ...s, name: card.displayName }
+                : s
+            )
+          );
+        } else {
+          setMyProfile(null);
+          setRequireProfileSetup(true);
+          setProfileModalOpen(true);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setMyProfile(null);
+        setRequireProfileSetup(true);
+        setProfileModalOpen(true);
+      })
+      .finally(() => {
+        if (active) setProfileLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authUser]);
+
+  const matchPlayerUidsKey = (onlineMatch?.playerUids || []).join('|');
+  useEffect(() => {
+    if (!onlineMatch?.playerUids?.length) {
+      setMatchCardsByUid({});
+      return;
+    }
+    let active = true;
+    fetchPlayerCardsBatch(onlineMatch.playerUids)
+      .then((cards) => {
+        if (active) setMatchCardsByUid(cards);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [onlineMatch?.playerUids, matchPlayerUidsKey]);
 
   useEffect(() => {
     soundFx.setMuted(muted);
@@ -166,17 +281,115 @@ export default function App() {
   );
 
   const getNextPlayer = useCallback(
-    (fromColor: PlayerColor): PlayerColor => {
-      const idx = activeColors.indexOf(fromColor);
-      if (idx === -1) return activeColors[0] ?? 'red';
-      return activeColors[(idx + 1) % activeColors.length];
+    (fromColor: PlayerColor, colorList: PlayerColor[] = activeColors): PlayerColor => {
+      const idx = colorList.indexOf(fromColor);
+      if (idx === -1) return colorList[0] ?? 'red';
+      return colorList[(idx + 1) % colorList.length];
     },
     [activeColors]
   );
 
-  const startMatch = useCallback(() => {
+  // Subscribe to Active Online Match Document
+  useEffect(() => {
+    if (!activeOnlineMatchId || !authUser) {
+      setOnlineMatch(null);
+      lastRemoteSyncKeyRef.current = '';
+      return;
+    }
+
+    const unsub = subscribeToOnlineMatch(
+      activeOnlineMatchId,
+      (match) => {
+        setOnlineMatch(match);
+
+        if (match.status === 'waiting') {
+          setPlayMode('online');
+          return;
+        }
+
+        const syncKey = `${match.status}|${match.currentPlayer}|${match.turnPhase}|${match.diceValue}|${match.consecutiveSixes}|${match.winnerColor}|${JSON.stringify(match.tokens)}`;
+        if (lastRemoteSyncKeyRef.current === syncKey) {
+          return;
+        }
+        lastRemoteSyncKeyRef.current = syncKey;
+
+        const syncedSeats = onlineSeatsToConfigs(match.seats, match.seatOrder);
+        const syncedTokens = arraysToTokensRecord(match.tokens, match.seatOrder);
+        const syncedActiveColors = syncedSeats
+          .filter((s) => s.type !== 'off')
+          .map((s) => s.color);
+
+        clearAllTimers();
+        setPlayMode('online');
+        setSeats(syncedSeats);
+        setTokens(syncedTokens);
+        tokensRef.current = syncedTokens;
+        setCurrentPlayer(match.currentPlayer);
+        setDiceValue(match.diceValue);
+        setConsecutiveSixes(match.consecutiveSixes);
+        setStatusMessage(match.lastActionText);
+        setEventFeed((prev) =>
+          prev[0] === match.lastActionText ? prev : [match.lastActionText, ...prev].slice(0, 4)
+        );
+
+        if (match.status === 'playing') {
+          setOnlineLobbyOpen(false);
+          setWinnerColor(null);
+          setGameScreen('PLAYING');
+
+          const activeSeatEntry = match.seats[match.currentPlayer];
+          const localControlsTurn =
+            (activeSeatEntry?.isBot && match.hostUid === authUser.uid) ||
+            (!activeSeatEntry?.isBot && activeSeatEntry?.uid === authUser.uid);
+
+          if (match.turnPhase === 'AWAIT_MOVE' && localControlsTurn) {
+            setLegalMoves(
+              getLegalMoves(syncedTokens, syncedActiveColors, match.currentPlayer, match.diceValue)
+            );
+          } else {
+            setLegalMoves([]);
+          }
+          setTurnPhase(match.turnPhase);
+        } else if (match.status === 'finished' && match.winnerColor !== 'none') {
+          setOnlineLobbyOpen(false);
+          const winColor = match.winnerColor;
+          const others = syncedActiveColors
+            .filter((c) => c !== winColor)
+            .sort((a, b) => {
+              const aScore = syncedTokens[a].reduce(
+                (acc, t) => acc + (t.progress === 56 ? 100 : Math.max(t.progress, 0)),
+                0
+              );
+              const bScore = syncedTokens[b].reduce(
+                (acc, t) => acc + (t.progress === 56 ? 100 : Math.max(t.progress, 0)),
+                0
+              );
+              return bScore - aScore;
+            });
+          setStandings([winColor, ...others]);
+          setWinnerColor(winColor);
+          soundFx.playVictory();
+          setGameScreen('GAME_OVER');
+        }
+      },
+      () => {
+        setActiveOnlineMatchId(null);
+        setOnlineMatch(null);
+        setPlayMode('offline');
+        setGameScreen('TITLE_MENU');
+      }
+    );
+
+    return unsub;
+  }, [activeOnlineMatchId, authUser, clearAllTimers]);
+
+  const startOfflineMatch = useCallback(() => {
     clearAllTimers();
     matchSessionRef.current += 1;
+    setActiveOnlineMatchId(null);
+    setOnlineMatch(null);
+    setPlayMode('offline');
+    setOnlineLobbyOpen(false);
 
     const firstColor = activeColors[0] ?? 'red';
     setTokens(createInitialTokens(activeColors));
@@ -189,16 +402,48 @@ export default function App() {
     setCaptureBursts([]);
     setWinnerColor(null);
     setStandings([]);
-    setEventFeed([`Match started · ${activeColors.length} players`]);
-    setStatusMessage(`${getSeatDisplayName(firstColor)}'s turn — roll the die`);
+    setEventFeed([`ऑफलाइन मैच शुरू · ${activeColors.length} खिलाड़ी`]);
+    setStatusMessage(`${getSeatDisplayName(firstColor)} की बारी — पासा घुमाएं`);
     setGameScreen('PLAYING');
   }, [activeColors, clearAllTimers, getSeatDisplayName]);
 
   const returnToMenu = useCallback(() => {
     clearAllTimers();
     matchSessionRef.current += 1;
+    setActiveOnlineMatchId(null);
+    setOnlineMatch(null);
+    setPlayMode('offline');
+    setOnlineLobbyOpen(false);
+    setSeats(
+      DEFAULT_SEATS.map((s) =>
+        s.color === 'red' && myProfile?.displayName
+          ? { ...s, name: myProfile.displayName }
+          : s
+      )
+    );
     setGameScreen('TITLE_MENU');
-  }, [clearAllTimers]);
+  }, [clearAllTimers, myProfile?.displayName]);
+
+  const currentSeat = seats.find((s) => s.color === currentPlayer);
+  const currentOnlineSeat = onlineMatch?.seats[currentPlayer];
+  const isLocalControllerForTurn = useMemo(() => {
+    if (playMode === 'offline') {
+      return currentSeat?.type === 'human';
+    }
+    if (!onlineMatch || !authUser) return false;
+    if (currentOnlineSeat?.isBot) {
+      return onlineMatch.hostUid === authUser.uid;
+    }
+    return currentOnlineSeat?.uid === authUser.uid;
+  }, [authUser, currentOnlineSeat, currentSeat?.type, onlineMatch, playMode]);
+
+  const canHumanInteractTurn = useMemo(() => {
+    if (playMode === 'offline') {
+      return currentSeat?.type === 'human';
+    }
+    if (!onlineMatch || !authUser) return false;
+    return !currentOnlineSeat?.isBot && currentOnlineSeat?.uid === authUser.uid;
+  }, [authUser, currentOnlineSeat, currentSeat?.type, onlineMatch, playMode]);
 
   const executeMove = useCallback(
     (move: LegalMove, rolledVal: number) => {
@@ -240,7 +485,6 @@ export default function App() {
           return;
         }
 
-        // Landing resolution
         const landingXY = getTokenBoardXY({
           id: move.tokenId,
           color: movingColor,
@@ -260,6 +504,8 @@ export default function App() {
           tokensRef.current = next;
           return next;
         });
+
+        let actionSummary = `${moverName} ने गोटी #${move.tokenId + 1} चली`;
 
         if (move.captures.length > 0) {
           soundFx.playCapture();
@@ -290,15 +536,17 @@ export default function App() {
           const capNames = move.captures
             .map((c) => getSeatDisplayName(c.color))
             .join(', ');
-          pushEvent(`${moverName} captured ${capNames}`);
+          actionSummary = `${moverName} ने ${capNames} की गोटी काटी!`;
+          pushEvent(actionSummary);
         } else if (move.exitsYard) {
-          pushEvent(`${moverName} deployed token #${move.tokenId + 1}`);
+          actionSummary = `${moverName} ने गोटी #${move.tokenId + 1} बाहर निकाली`;
+          pushEvent(actionSummary);
         } else if (move.reachesHome) {
           soundFx.playHomeGoal();
-          pushEvent(`${moverName} brought token #${move.tokenId + 1} home`);
+          actionSummary = `${moverName} की गोटी #${move.tokenId + 1} घर पहुँची!`;
+          pushEvent(actionSummary);
         }
 
-        // Delay slightly for state settle then check victory or bonus roll
         scheduleTimeout(() => {
           if (matchSessionRef.current !== session) return;
 
@@ -329,30 +577,59 @@ export default function App() {
               [movingColor]: { ...prev[movingColor], finishedOrder: 1 },
             }));
             setWinnerColor(movingColor);
-            setStatusMessage(`${moverName} wins the match!`);
+            const winMsg = `${moverName} मैच जीत गए!`;
+            setStatusMessage(winMsg);
             soundFx.playVictory();
             setGameScreen('GAME_OVER');
+
+            if (playMode === 'online' && activeOnlineMatchId) {
+              void commitOnlineTurnState({
+                matchId: activeOnlineMatchId,
+                tokens: tokensRecordToArrays(latestTokens),
+                currentPlayer: movingColor,
+                turnPhase: 'AWAIT_ROLL',
+                diceValue: rolledVal,
+                consecutiveSixes: 0,
+                status: 'finished',
+                winnerColor: movingColor,
+                lastActionText: winMsg,
+              });
+            }
             return;
           }
 
           const getsBonusRoll =
             rolledVal === 6 || move.captures.length > 0 || move.reachesHome;
 
-          if (getsBonusRoll) {
-            const reason =
-              move.captures.length > 0
-                ? 'Capture bonus!'
-                : move.reachesHome
-                ? 'Home bonus!'
-                : 'Rolled a 6!';
-            setStatusMessage(`${reason} ${moverName} rolls again`);
-            setTurnPhase('AWAIT_ROLL');
-          } else {
-            const nextColor = getNextPlayer(movingColor);
-            setConsecutiveSixes(0);
-            setCurrentPlayer(nextColor);
-            setStatusMessage(`${getSeatDisplayName(nextColor)}'s turn`);
-            setTurnPhase('AWAIT_ROLL');
+          const nextPlayerColor = getsBonusRoll ? movingColor : getNextPlayer(movingColor);
+          const nextSixStreak = getsBonusRoll ? consecutiveSixes : 0;
+          const nextMsg = getsBonusRoll
+            ? `${
+                move.captures.length > 0
+                  ? 'काटने का बोनस!'
+                  : move.reachesHome
+                  ? 'होम बोनस!'
+                  : '6 आया!'
+              } ${moverName} फिर खेलेंगे`
+            : `${getSeatDisplayName(nextPlayerColor)} की बारी`;
+
+          setConsecutiveSixes(nextSixStreak);
+          setCurrentPlayer(nextPlayerColor);
+          setStatusMessage(nextMsg);
+          setTurnPhase('AWAIT_ROLL');
+
+          if (playMode === 'online' && activeOnlineMatchId) {
+            void commitOnlineTurnState({
+              matchId: activeOnlineMatchId,
+              tokens: tokensRecordToArrays(latestTokens),
+              currentPlayer: nextPlayerColor,
+              turnPhase: 'AWAIT_ROLL',
+              diceValue: rolledVal,
+              consecutiveSixes: nextSixStreak,
+              status: 'playing',
+              winnerColor: 'none',
+              lastActionText: getsBonusRoll ? nextMsg : actionSummary,
+            });
           }
         }, 140);
       };
@@ -361,9 +638,12 @@ export default function App() {
     },
     [
       activeColors,
+      activeOnlineMatchId,
+      consecutiveSixes,
       currentPlayer,
       getNextPlayer,
       getSeatDisplayName,
+      playMode,
       pushEvent,
       scheduleTimeout,
     ]
@@ -371,6 +651,7 @@ export default function App() {
 
   const handleRollDice = useCallback(() => {
     if (gameScreen !== 'PLAYING' || turnPhase !== 'AWAIT_ROLL') return;
+    if (playMode === 'online' && !isLocalControllerForTurn) return;
 
     const session = matchSessionRef.current;
     const roller = currentPlayer;
@@ -379,7 +660,6 @@ export default function App() {
     setTurnPhase('ROLLING');
     soundFx.playDiceRoll();
 
-    // Quick animated dice cycle
     let ticks = 0;
     const tumbleStep = () => {
       if (matchSessionRef.current !== session) return;
@@ -408,63 +688,112 @@ export default function App() {
       // Three consecutive 6s rule
       if (nextSixStreak >= 3) {
         soundFx.playPassTurn();
-        pushEvent(`${rollerName} rolled three 6s — turn forfeited`);
-        setStatusMessage(`Three 6s in a row! ${rollerName}'s turn forfeited`);
+        const msg = `लगातार तीन 6! ${rollerName} की बारी रद्द`;
+        pushEvent(msg);
+        setStatusMessage(msg);
         scheduleTimeout(() => {
           if (matchSessionRef.current !== session) return;
           const nextColor = getNextPlayer(roller);
+          const nextMsg = `${getSeatDisplayName(nextColor)} की बारी`;
           setConsecutiveSixes(0);
           setCurrentPlayer(nextColor);
-          setStatusMessage(`${getSeatDisplayName(nextColor)}'s turn`);
+          setStatusMessage(nextMsg);
           setTurnPhase('AWAIT_ROLL');
-        }, 950);
+
+          if (playMode === 'online' && activeOnlineMatchId) {
+            void commitOnlineTurnState({
+              matchId: activeOnlineMatchId,
+              tokens: tokensRecordToArrays(tokensRef.current),
+              currentPlayer: nextColor,
+              turnPhase: 'AWAIT_ROLL',
+              diceValue: finalRoll,
+              consecutiveSixes: 0,
+              status: 'playing',
+              winnerColor: 'none',
+              lastActionText: msg,
+            });
+          }
+        }, 900);
         return;
       }
 
-      const moves = getLegalMoves(tokens, activeColors, roller, finalRoll);
+      const moves = getLegalMoves(tokensRef.current, activeColors, roller, finalRoll);
       if (moves.length === 0) {
         soundFx.playPassTurn();
-        setStatusMessage(`${rollerName} rolled ${finalRoll} — no legal moves`);
-        pushEvent(`${rollerName} rolled ${finalRoll} (no moves)`);
+        const noMoveMsg = `${rollerName} का ${finalRoll} आया — कोई चाल नहीं`;
+        setStatusMessage(noMoveMsg);
+        pushEvent(noMoveMsg);
         scheduleTimeout(() => {
           if (matchSessionRef.current !== session) return;
           const nextColor = getNextPlayer(roller);
           setConsecutiveSixes(0);
           setCurrentPlayer(nextColor);
-          setStatusMessage(`${getSeatDisplayName(nextColor)}'s turn`);
+          setStatusMessage(`${getSeatDisplayName(nextColor)} की बारी`);
           setTurnPhase('AWAIT_ROLL');
-        }, 820);
+
+          if (playMode === 'online' && activeOnlineMatchId) {
+            void commitOnlineTurnState({
+              matchId: activeOnlineMatchId,
+              tokens: tokensRecordToArrays(tokensRef.current),
+              currentPlayer: nextColor,
+              turnPhase: 'AWAIT_ROLL',
+              diceValue: finalRoll,
+              consecutiveSixes: 0,
+              status: 'playing',
+              winnerColor: 'none',
+              lastActionText: noMoveMsg,
+            });
+          }
+        }, 780);
         return;
       }
 
-      setLegalMoves(moves);
-      setStatusMessage(
+      const movePrompt =
         moves.length === 1
-          ? `${rollerName} rolled ${finalRoll} — move token #${moves[0].tokenId + 1}`
-          : `${rollerName} rolled ${finalRoll} — choose a highlighted token`
-      );
+          ? `${rollerName} का ${finalRoll} आया — गोटी #${moves[0].tokenId + 1} चलें`
+          : `${rollerName} का ${finalRoll} आया — गोटी चुनें`;
+
+      setLegalMoves(moves);
+      setStatusMessage(movePrompt);
       setTurnPhase('AWAIT_MOVE');
+
+      if (playMode === 'online' && activeOnlineMatchId) {
+        void commitOnlineTurnState({
+          matchId: activeOnlineMatchId,
+          tokens: tokensRecordToArrays(tokensRef.current),
+          currentPlayer: roller,
+          turnPhase: 'AWAIT_MOVE',
+          diceValue: finalRoll,
+          consecutiveSixes: nextSixStreak,
+          status: 'playing',
+          winnerColor: 'none',
+          lastActionText: movePrompt,
+        });
+      }
     };
 
     scheduleTimeout(tumbleStep, 55);
   }, [
     activeColors,
+    activeOnlineMatchId,
     consecutiveSixes,
     currentPlayer,
     gameScreen,
     getNextPlayer,
     getSeatDisplayName,
+    isLocalControllerForTurn,
+    playMode,
     pushEvent,
     scheduleTimeout,
-    tokens,
     turnPhase,
   ]);
 
-  // Bot turn automation (auto-clears on pause / unmount / reset)
+  // Bot turn automation (offline always; online only by host for bot seats)
   useEffect(() => {
     if (gameScreen !== 'PLAYING') return;
     const seat = seats.find((s) => s.color === currentPlayer);
     if (!seat || seat.type !== 'bot') return;
+    if (playMode === 'online' && onlineMatch?.hostUid !== authUser?.uid) return;
 
     const session = matchSessionRef.current;
 
@@ -488,26 +817,28 @@ export default function App() {
     }
   }, [
     activeColors,
+    authUser?.uid,
     currentPlayer,
     diceValue,
     executeMove,
     gameScreen,
     handleRollDice,
     legalMoves,
+    onlineMatch?.hostUid,
+    playMode,
     seats,
     tokens,
     turnPhase,
   ]);
 
-  const currentSeat = seats.find((s) => s.color === currentPlayer);
-  const isHumanTurn = currentSeat?.type === 'human';
-
   // Keyboard shortcuts across screens
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!authUser || profileModalOpen) return;
+
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        if (e.key === 'Enter' && gameScreen === 'TITLE_MENU') {
-          startMatch();
+        if (e.key === 'Enter' && gameScreen === 'TITLE_MENU' && !onlineLobbyOpen) {
+          startOfflineMatch();
         }
         return;
       }
@@ -530,9 +861,14 @@ export default function App() {
           setChatOpen(false);
           return;
         }
+        if (onlineLobbyOpen) {
+          e.preventDefault();
+          setOnlineLobbyOpen(false);
+          return;
+        }
         if (gameScreen === 'PLAYING') {
           e.preventDefault();
-          clearAllTimers();
+          if (playMode === 'offline') clearAllTimers();
           setGameScreen('PAUSED');
         } else if (gameScreen === 'PAUSED') {
           e.preventDefault();
@@ -541,15 +877,15 @@ export default function App() {
         return;
       }
 
-      if (chatOpen) return;
+      if (chatOpen || onlineLobbyOpen) return;
 
       if (gameScreen === 'TITLE_MENU' && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
-        startMatch();
+        startOfflineMatch();
         return;
       }
 
-      if (gameScreen !== 'PLAYING' || !isHumanTurn) return;
+      if (gameScreen !== 'PLAYING' || !canHumanInteractTurn) return;
 
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
@@ -574,20 +910,24 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    authUser,
+    canHumanInteractTurn,
     chatOpen,
     clearAllTimers,
     diceValue,
     executeMove,
     gameScreen,
     handleRollDice,
-    isHumanTurn,
     legalMoves,
-    startMatch,
+    onlineLobbyOpen,
+    playMode,
+    profileModalOpen,
+    startOfflineMatch,
     turnPhase,
   ]);
 
   const handleSelectToken = (tokenId: number) => {
-    if (gameScreen !== 'PLAYING' || !isHumanTurn || turnPhase !== 'AWAIT_MOVE') return;
+    if (gameScreen !== 'PLAYING' || !canHumanInteractTurn || turnPhase !== 'AWAIT_MOVE') return;
     const move = legalMoves.find((m) => m.tokenId === tokenId);
     if (move) {
       executeMove(move, diceValue);
@@ -596,28 +936,64 @@ export default function App() {
 
   const turnPhaseLabel =
     turnPhase === 'AWAIT_ROLL'
-      ? isHumanTurn
-        ? 'Your Roll'
-        : 'Bot Rolling'
+      ? canHumanInteractTurn
+        ? 'आपकी बारी'
+        : currentSeat?.type === 'bot'
+        ? 'बॉट चल रहा है'
+        : 'इंतज़ार करें'
       : turnPhase === 'ROLLING'
-      ? 'Rolling...'
+      ? 'पासा घूम रहा...'
       : turnPhase === 'AWAIT_MOVE'
-      ? isHumanTurn
-        ? 'Select Token'
-        : 'Bot Moving'
-      : 'Moving...';
+      ? canHumanInteractTurn
+        ? 'गोटी चुनें'
+        : 'चाल चल रही है'
+      : 'चल रही है...';
 
   const leftSeats = activeSeats.filter((s) => s.color === 'red' || s.color === 'blue');
   const rightSeats = activeSeats.filter((s) => s.color === 'green' || s.color === 'yellow');
   const currentMeta = PLAYER_META[currentPlayer];
 
+  const getSeatAvatarCard = useCallback(
+    (color: PlayerColor): PlayerCardData | null => {
+      if (playMode === 'online') {
+        const uid = onlineMatch?.seats[color]?.uid;
+        return uid ? matchCardsByUid[uid] || null : null;
+      }
+      if (color === 'red') {
+        return myProfile;
+      }
+      return null;
+    },
+    [matchCardsByUid, myProfile, onlineMatch, playMode]
+  );
+
   return (
     <ErrorBoundary>
-      {gameScreen === 'TITLE_MENU' ? (
+      {!authReady || (authUser && profileLoading) ? (
+        <div className="flex min-h-dvh w-full flex-col items-center justify-center gap-3 bg-[#160F0B] p-6 text-center">
+          <svg viewBox="0 0 64 64" className="h-14 w-14 animate-pulse" aria-hidden="true">
+            <rect x="4" y="4" width="56" height="56" rx="12" fill="#2A1C15" stroke="#E5B94C" strokeWidth="2.5" />
+            <polygon points="14,14 32,32 14,50" fill="#C83232" />
+            <polygon points="14,14 50,14 32,32" fill="#1F8A4C" />
+            <polygon points="50,14 50,50 32,32" fill="#D99B16" />
+            <polygon points="14,50 50,50 32,32" fill="#2463B8" />
+            <circle cx="32" cy="32" r="7" fill="#FAF4E6" />
+          </svg>
+          <p className="text-sm font-semibold text-[#F6D57A]">रॉयल लूडो लोड हो रहा है...</p>
+        </div>
+      ) : !authUser ? (
+        <AuthGateScreen />
+      ) : gameScreen === 'TITLE_MENU' ? (
         <TitleScreen
           seats={seats}
           onUpdateSeats={setSeats}
-          onStartGame={startMatch}
+          onStartGame={startOfflineMatch}
+          onOpenOnlineLobby={() => setOnlineLobbyOpen(true)}
+          onOpenProfile={() => {
+            setRequireProfileSetup(false);
+            setProfileModalOpen(true);
+          }}
+          playerProfile={myProfile}
           muted={muted}
           onToggleMute={() => setMuted((m) => !m)}
           musicEnabled={musicEnabled}
@@ -629,314 +1005,372 @@ export default function App() {
         />
       ) : (
         <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-[#160F0B]">
-      {/* Rosewood Tabletop Backdrop */}
-      <img
-        src="/src/assets/images/ludo_tabletop_wood_1796784511310.jpg"
-        alt=""
-        aria-hidden="true"
-        referrerPolicy="no-referrer"
-        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-50"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-radial from-transparent via-[#140D09]/55 to-[#0D0805]/85"
-      />
-
-      {/* Minimal Perimeter Top Strip */}
-      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-4 px-4 sm:px-8">
-        <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-          <svg viewBox="0 0 64 64" className="h-7 w-7 shrink-0" aria-hidden="true">
-            <rect x="4" y="4" width="56" height="56" rx="12" fill="#2A1C15" stroke="#E5B94C" strokeWidth="3" />
-            <polygon points="14,14 32,32 14,50" fill="#C83232" />
-            <polygon points="14,14 50,14 32,32" fill="#1F8A4C" />
-            <polygon points="50,14 50,50 32,32" fill="#D99B16" />
-            <polygon points="14,50 50,50 32,32" fill="#2463B8" />
-            <circle cx="32" cy="32" r="7" fill="#FAF4E6" />
-          </svg>
-          <span
-            style={{ fontFamily: 'var(--font-display)' }}
-            className="text-lg font-bold tracking-tight text-[#FAF4E6]"
-          >
-            Royal Ludo
-          </span>
-        </div>
-
-        {/* Live Turn Readout (Unboxed Text) */}
-        <div className="hidden min-w-0 items-center gap-2 text-sm text-[#EADBC0] md:flex">
-          <span
+          {/* Rosewood Tabletop Backdrop */}
+          <img
+            src="/src/assets/images/ludo_tabletop_wood_1796784511310.jpg"
+            alt=""
             aria-hidden="true"
-            className="h-3 w-3 shrink-0 rounded-full border border-[#FAF4E6]"
-            style={{ backgroundColor: currentMeta.hex }}
+            referrerPolicy="no-referrer"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-50"
           />
-          <span className="truncate font-medium">{statusMessage}</span>
-        </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-radial from-transparent via-[#140D09]/55 to-[#0D0805]/85"
+          />
 
-        {/* Utility Controls */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setChatOpen(true)}
-            aria-label="Open online player chat"
-            className={`flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0 ${
-              voiceActive
-                ? 'border-[#E5B94C] bg-[#362417] text-[#F6D57A]'
-                : 'border-[#E5B94C]/35 bg-[#241913]/90 text-[#F6D57A] hover:border-[#E5B94C]'
-            }`}
-          >
-            {voiceActive ? (
-              <Mic className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
-            ) : (
-              <MessageSquare className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
-            )}
-            <span>
-              {voiceActive
-                ? `Voice (${voicePeerCount})`
-                : unreadChatCount > 0
-                ? `Chat (${unreadChatCount})`
-                : 'Chat'}
-            </span>
-          </button>
-          <PWAInstallButton compact />
-          <button
-            type="button"
-            onClick={() => setMusicEnabled((prev) => !prev)}
-            aria-label={musicEnabled ? 'संगीत बंद करें' : 'संगीत चालू करें'}
-            className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-[#E5B94C] ${
-              musicEnabled
-                ? 'border-[#E5B94C]/45 bg-[#2A1D15]/95 text-[#E5B94C] hover:border-[#E5B94C]'
-                : 'border-[#E5B94C]/20 bg-[#241913]/90 text-[#8F7C61] hover:border-[#E5B94C]/50'
-            }`}
-          >
-            <Music className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setMuted((m) => !m)}
-            aria-label={muted ? 'Unmute sound' : 'Mute sound'}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E5B94C]/25 bg-[#241913]/90 text-[#F5EAD3] transition-colors hover:border-[#E5B94C]/60 focus-visible:outline-2 focus-visible:outline-[#E5B94C]"
-          >
-            {muted ? <VolumeX className="h-4 w-4 text-[#CBB99C]" /> : <Volume2 className="h-4 w-4 text-[#E5B94C]" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              clearAllTimers();
-              setGameScreen('PAUSED');
-            }}
-            aria-label="Pause match"
-            className="flex h-10 items-center gap-1.5 rounded-lg border border-[#E5B94C]/25 bg-[#241913]/90 px-3 text-xs font-semibold text-[#F5EAD3] transition-colors hover:border-[#E5B94C]/60 focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0"
-          >
-            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Pause</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Main Arena: Unobstructed Board flanked by Perimeter HUD */}
-      <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1400px] flex-1 flex-col items-center justify-between gap-3 px-4 pb-4 lg:grid lg:grid-cols-[260px_minmax(0,1fr)_260px] lg:items-center lg:gap-6 lg:px-8 lg:pb-6">
-        {/* Mobile Compact Seat Strip */}
-        <div className="grid w-full max-w-[540px] grid-cols-2 gap-2 lg:hidden">
-          {activeSeats.map((seat) => {
-            const meta = PLAYER_META[seat.color];
-            const isTurn = seat.color === currentPlayer;
-            const homeCount = tokens[seat.color].filter((t) => t.progress === 56).length;
-            return (
-              <div
-                key={seat.color}
-                className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
-                  isTurn
-                    ? 'border-[#E5B94C] bg-[#2D1F18] text-[#FAF4E6]'
-                    : 'border-white/10 bg-[#211712]/85 text-[#C5B193]'
-                }`}
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className="h-3 w-3 shrink-0 rounded-full border border-[#FAF4E6]/80"
-                    style={{ backgroundColor: meta.hex }}
-                  />
-                  <span className="truncate font-semibold">
-                    {seat.name.trim() || meta.defaultName}
-                  </span>
-                </div>
-                <span className="font-mono text-[11px] tabular-nums">
-                  {isTurn ? turnPhaseLabel : `${homeCount}/4`}
+          {/* Minimal Perimeter Top Strip */}
+          <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-3 px-4 sm:px-8">
+            <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+              <svg viewBox="0 0 64 64" className="h-7 w-7 shrink-0" aria-hidden="true">
+                <rect x="4" y="4" width="56" height="56" rx="12" fill="#2A1C15" stroke="#E5B94C" strokeWidth="3" />
+                <polygon points="14,14 32,32 14,50" fill="#C83232" />
+                <polygon points="14,14 50,14 32,32" fill="#1F8A4C" />
+                <polygon points="50,14 50,50 32,32" fill="#D99B16" />
+                <polygon points="14,50 50,50 32,32" fill="#2463B8" />
+                <circle cx="32" cy="32" r="7" fill="#FAF4E6" />
+              </svg>
+              <div className="flex flex-col leading-none">
+                <span
+                  style={{ fontFamily: 'var(--font-display)' }}
+                  className="text-base sm:text-lg font-bold tracking-tight text-[#FAF4E6]"
+                >
+                  रॉयल लूडो
+                </span>
+                <span className="text-[10px] font-mono text-[#D5C3A5]">
+                  {playMode === 'online' && activeOnlineMatchId
+                    ? `ऑनलाइन · ${activeOnlineMatchId}`
+                    : 'ऑफलाइन मैच'}
                 </span>
               </div>
-            );
-          })}
-        </div>
+            </div>
 
-        {/* Desktop Left Column: Red & Blue Seats + Event Log */}
-        <aside className="hidden h-full max-h-[672px] flex-col justify-between py-2 lg:flex">
-          <div className="flex flex-col gap-3">
-            {leftSeats.map((seat) => (
-              <PlayerSeatCard
-                key={seat.color}
-                seat={seat}
-                tokens={tokens[seat.color]}
-                stats={stats[seat.color]}
-                isCurrentTurn={currentPlayer === seat.color}
-                turnPhaseLabel={turnPhaseLabel}
+            {/* Live Turn Readout (Unboxed Text) */}
+            <div className="hidden min-w-0 items-center gap-2 text-sm text-[#EADBC0] md:flex">
+              <span
+                aria-hidden="true"
+                className="h-3 w-3 shrink-0 rounded-full border border-[#FAF4E6]"
+                style={{ backgroundColor: currentMeta.hex }}
               />
-            ))}
-          </div>
+              <span className="truncate font-medium">{statusMessage}</span>
+            </div>
 
-          {/* Quiet Match Feed */}
-          <div className="flex flex-col gap-1.5 rounded-xl border border-[#E5B94C]/15 bg-[#1D140F]/85 p-3.5">
-            <span className="text-xs font-semibold text-[#CBB99C]">Recent Moves</span>
-            <div className="flex flex-col gap-1 text-xs text-[#A8967B]">
-              {eventFeed.map((item, idx) => (
-                <p
-                  key={`${idx}-${item}`}
-                  className={idx === 0 ? 'font-medium text-[#EFE2C8]' : 'opacity-75'}
+            {/* Utility Controls */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setChatOpen(true)}
+                aria-label="वॉइस और लाइव चैट खोलें"
+                className={`flex h-10 items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0 ${
+                  voiceActive
+                    ? 'border-[#E5B94C] bg-[#362417] text-[#F6D57A]'
+                    : 'border-[#E5B94C]/35 bg-[#241913]/90 text-[#F6D57A] hover:border-[#E5B94C]'
+                }`}
+              >
+                {voiceActive ? (
+                  <Mic className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
+                ) : (
+                  <MessageSquare className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
+                )}
+                <span>
+                  {voiceActive
+                    ? `वॉइस (${voicePeerCount})`
+                    : unreadChatCount > 0
+                    ? `चैट (${unreadChatCount})`
+                    : 'चैट'}
+                </span>
+              </button>
+              <PWAInstallButton compact />
+              <button
+                type="button"
+                onClick={() => setMusicEnabled((prev) => !prev)}
+                aria-label={musicEnabled ? 'संगीत बंद करें' : 'संगीत चालू करें'}
+                className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-[#E5B94C] ${
+                  musicEnabled
+                    ? 'border-[#E5B94C]/45 bg-[#2A1D15]/95 text-[#E5B94C] hover:border-[#E5B94C]'
+                    : 'border-[#E5B94C]/20 bg-[#241913]/90 text-[#8F7C61] hover:border-[#E5B94C]/50'
+                }`}
+              >
+                <Music className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMuted((m) => !m)}
+                aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E5B94C]/25 bg-[#241913]/90 text-[#F5EAD3] transition-colors hover:border-[#E5B94C]/60 focus-visible:outline-2 focus-visible:outline-[#E5B94C]"
+              >
+                {muted ? <VolumeX className="h-4 w-4 text-[#CBB99C]" /> : <Volume2 className="h-4 w-4 text-[#E5B94C]" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (playMode === 'offline') clearAllTimers();
+                  setGameScreen('PAUSED');
+                }}
+                aria-label="मैच मेन्यू"
+                className="flex h-10 items-center gap-1.5 rounded-lg border border-[#E5B94C]/25 bg-[#241913]/90 px-2.5 sm:px-3 text-xs font-semibold text-[#F5EAD3] transition-colors hover:border-[#E5B94C]/60 focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0"
+              >
+                <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">{playMode === 'online' ? 'मेन्यू' : 'रोकें'}</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Main Arena */}
+          <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1400px] flex-1 flex-col items-center justify-between gap-3 px-4 pb-4 lg:grid lg:grid-cols-[260px_minmax(0,1fr)_260px] lg:items-center lg:gap-6 lg:px-8 lg:pb-6">
+            {/* Mobile Compact Seat Strip */}
+            <div className="grid w-full max-w-[540px] grid-cols-2 gap-2 lg:hidden">
+              {activeSeats.map((seat) => {
+                const meta = PLAYER_META[seat.color];
+                const isTurn = seat.color === currentPlayer;
+                const homeCount = tokens[seat.color].filter((t) => t.progress === 56).length;
+                const seatAvatarCard = getSeatAvatarCard(seat.color);
+                return (
+                  <div
+                    key={seat.color}
+                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
+                      isTurn
+                        ? 'border-[#E5B94C] bg-[#2D1F18] text-[#FAF4E6]'
+                        : 'border-white/10 bg-[#211712]/85 text-[#C5B193]'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      {seatAvatarCard ? (
+                        <PlayerAvatar card={seatAvatarCard} borderColor={meta.hex} size="xs" />
+                      ) : (
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-full border border-[#FAF4E6]/80"
+                          style={{ backgroundColor: meta.hex }}
+                        />
+                      )}
+                      <span className="truncate font-semibold">
+                        {seat.name.trim() || meta.defaultName}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] tabular-nums">
+                      {isTurn ? turnPhaseLabel : `${homeCount}/4`}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Left Column */}
+            <aside className="hidden h-full max-h-[672px] flex-col justify-between py-2 lg:flex">
+              <div className="flex flex-col gap-3">
+                {leftSeats.map((seat) => (
+                  <PlayerSeatCard
+                    key={seat.color}
+                    seat={seat}
+                    tokens={tokens[seat.color]}
+                    stats={stats[seat.color]}
+                    isCurrentTurn={currentPlayer === seat.color}
+                    turnPhaseLabel={turnPhaseLabel}
+                    avatarCard={getSeatAvatarCard(seat.color)}
+                  />
+                ))}
+              </div>
+
+              <div className="flex flex-col gap-1.5 rounded-xl border border-[#E5B94C]/15 bg-[#1D140F]/85 p-3.5">
+                <span className="text-xs font-semibold text-[#CBB99C]">हाल की चालें</span>
+                <div className="flex flex-col gap-1 text-xs text-[#A8967B]">
+                  {eventFeed.map((item, idx) => (
+                    <p
+                      key={`${idx}-${item}`}
+                      className={idx === 0 ? 'font-medium text-[#EFE2C8]' : 'opacity-75'}
+                    >
+                      {item}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            </aside>
+
+            {/* Center Unobstructed 15x15 Ludo Board */}
+            <section className="flex min-h-0 w-full flex-1 items-center justify-center">
+              <LudoBoard
+                seats={seats}
+                tokens={tokens}
+                currentPlayer={currentPlayer}
+                legalMoves={legalMoves}
+                canSelectToken={
+                  gameScreen === 'PLAYING' && canHumanInteractTurn && turnPhase === 'AWAIT_MOVE'
+                }
+                onSelectToken={handleSelectToken}
+                captureBursts={captureBursts}
+              />
+            </section>
+
+            {/* Desktop Right Column */}
+            <aside className="hidden h-full max-h-[672px] flex-col justify-between py-2 lg:flex">
+              <div className="flex flex-col gap-3">
+                {rightSeats.map((seat) => (
+                  <PlayerSeatCard
+                    key={seat.color}
+                    seat={seat}
+                    tokens={tokens[seat.color]}
+                    stats={stats[seat.color]}
+                    isCurrentTurn={currentPlayer === seat.color}
+                    turnPhaseLabel={turnPhaseLabel}
+                    avatarCard={getSeatAvatarCard(seat.color)}
+                  />
+                ))}
+              </div>
+
+              <div className="flex flex-col items-center gap-3.5 rounded-2xl border border-[#E5B94C]/30 bg-[#221712]/95 p-5 shadow-xl">
+                <div className="flex w-full items-center justify-between text-xs">
+                  <span className="font-semibold text-[#FAF4E6]">
+                    {getSeatDisplayName(currentPlayer)}
+                  </span>
+                  <span className="font-mono text-[#E5B94C] tabular-nums">
+                    अंक: {diceValue}
+                  </span>
+                </div>
+
+                <TactileDice
+                  value={diceValue}
+                  isRolling={turnPhase === 'ROLLING'}
+                  canRoll={
+                    gameScreen === 'PLAYING' && canHumanInteractTurn && turnPhase === 'AWAIT_ROLL'
+                  }
+                  activeColor={currentPlayer}
+                  onRoll={handleRollDice}
+                  disabled={!canHumanInteractTurn}
+                />
+
+                <button
+                  type="button"
+                  disabled={
+                    gameScreen !== 'PLAYING' ||
+                    !canHumanInteractTurn ||
+                    turnPhase !== 'AWAIT_ROLL'
+                  }
+                  onClick={handleRollDice}
+                  className="h-10 w-full rounded-xl bg-[#E5B94C] px-4 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#FAF4E6]"
                 >
-                  {item}
+                  {turnPhase === 'ROLLING'
+                    ? 'पासा घूम रहा है...'
+                    : turnPhase === 'AWAIT_MOVE'
+                    ? canHumanInteractTurn
+                      ? 'गोटी चुनें'
+                      : 'चाल चल रही है...'
+                    : canHumanInteractTurn
+                    ? 'पासा घुमाएं (Space)'
+                    : 'दूसरे खिलाड़ी की बारी...'}
+                </button>
+
+                <p className="text-center font-mono text-[11px] text-[#9F8C72]">
+                  {consecutiveSixes > 0
+                    ? `लगातार 6: ${consecutiveSixes}/3`
+                    : 'Space घुमाएं · 1–4 गोटी'}
                 </p>
-              ))}
+              </div>
+            </aside>
+
+            {/* Mobile Bottom Dice Bar */}
+            <div className="flex w-full max-w-[540px] items-center justify-between gap-3 rounded-xl border border-[#E5B94C]/25 bg-[#211712]/95 px-3.5 py-2 lg:hidden">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-[#FAF4E6]">
+                  {statusMessage}
+                </p>
+                <p className="font-mono text-[11px] text-[#B7A489] tabular-nums">
+                  {turnPhaseLabel} · अंक {diceValue}
+                </p>
+              </div>
+              <div className="scale-75 origin-right shrink-0">
+                <TactileDice
+                  value={diceValue}
+                  isRolling={turnPhase === 'ROLLING'}
+                  canRoll={
+                    gameScreen === 'PLAYING' && canHumanInteractTurn && turnPhase === 'AWAIT_ROLL'
+                  }
+                  activeColor={currentPlayer}
+                  onRoll={handleRollDice}
+                  disabled={!canHumanInteractTurn}
+                />
+              </div>
             </div>
-          </div>
-        </aside>
+          </main>
 
-        {/* Center Unobstructed 15x15 Ludo Board */}
-        <section className="flex min-h-0 w-full flex-1 items-center justify-center">
-          <LudoBoard
-            seats={seats}
-            tokens={tokens}
-            currentPlayer={currentPlayer}
-            legalMoves={legalMoves}
-            canSelectToken={
-              gameScreen === 'PLAYING' && isHumanTurn && turnPhase === 'AWAIT_MOVE'
-            }
-            onSelectToken={handleSelectToken}
-            captureBursts={captureBursts}
-          />
-        </section>
-
-        {/* Desktop Right Column: Green & Yellow Seats + Tactile Dice Console */}
-        <aside className="hidden h-full max-h-[672px] flex-col justify-between py-2 lg:flex">
-          <div className="flex flex-col gap-3">
-            {rightSeats.map((seat) => (
-              <PlayerSeatCard
-                key={seat.color}
-                seat={seat}
-                tokens={tokens[seat.color]}
-                stats={stats[seat.color]}
-                isCurrentTurn={currentPlayer === seat.color}
-                turnPhaseLabel={turnPhaseLabel}
-              />
-            ))}
-          </div>
-
-          {/* Tactile Dice Console */}
-          <div className="flex flex-col items-center gap-3.5 rounded-2xl border border-[#E5B94C]/30 bg-[#221712]/95 p-5 shadow-xl">
-            <div className="flex w-full items-center justify-between text-xs">
-              <span className="font-semibold text-[#FAF4E6]">
-                {getSeatDisplayName(currentPlayer)}
-              </span>
-              <span className="font-mono text-[#E5B94C] tabular-nums">
-                Roll: {diceValue}
-              </span>
-            </div>
-
-            <TactileDice
-              value={diceValue}
-              isRolling={turnPhase === 'ROLLING'}
-              canRoll={
-                gameScreen === 'PLAYING' && isHumanTurn && turnPhase === 'AWAIT_ROLL'
-              }
-              activeColor={currentPlayer}
-              onRoll={handleRollDice}
-              disabled={!isHumanTurn}
+          {/* Modals */}
+          {gameScreen === 'PAUSED' && (
+            <PauseModal
+              onResume={() => setGameScreen('PLAYING')}
+              onRestart={playMode === 'offline' ? startOfflineMatch : returnToMenu}
+              onBackToMenu={returnToMenu}
             />
+          )}
 
-            <button
-              type="button"
-              disabled={
-                gameScreen !== 'PLAYING' ||
-                !isHumanTurn ||
-                turnPhase !== 'AWAIT_ROLL'
-              }
-              onClick={handleRollDice}
-              className="h-10 w-full rounded-xl bg-[#E5B94C] px-4 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#FAF4E6]"
-            >
-              {turnPhase === 'ROLLING'
-                ? 'Rolling...'
-                : turnPhase === 'AWAIT_MOVE'
-                ? isHumanTurn
-                  ? 'Select Highlighted Token'
-                  : 'Bot Choosing Move...'
-                : isHumanTurn
-                ? 'Roll Dice (Space)'
-                : 'Bot Turn...'}
-            </button>
-
-            <p className="text-center font-mono text-[11px] text-[#9F8C72]">
-              {consecutiveSixes > 0
-                ? `Six streak: ${consecutiveSixes}/3`
-                : 'Space Roll · 1–4 Move'}
-            </p>
-          </div>
-        </aside>
-
-        {/* Mobile Bottom Dice Bar */}
-        <div className="flex w-full max-w-[540px] items-center justify-between gap-3 rounded-xl border border-[#E5B94C]/25 bg-[#211712]/95 px-3.5 py-2 lg:hidden">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold text-[#FAF4E6]">
-              {statusMessage}
-            </p>
-            <p className="font-mono text-[11px] text-[#B7A489] tabular-nums">
-              {turnPhaseLabel} · Roll {diceValue}
-            </p>
-          </div>
-          <div className="scale-75 origin-right shrink-0">
-            <TactileDice
-              value={diceValue}
-              isRolling={turnPhase === 'ROLLING'}
-              canRoll={
-                gameScreen === 'PLAYING' && isHumanTurn && turnPhase === 'AWAIT_ROLL'
-              }
-              activeColor={currentPlayer}
-              onRoll={handleRollDice}
-              disabled={!isHumanTurn}
+          {gameScreen === 'GAME_OVER' && winnerColor && (
+            <VictoryModal
+              winnerColor={winnerColor}
+              seats={seats}
+              stats={stats}
+              standings={standings}
+              onPlayAgain={playMode === 'offline' ? startOfflineMatch : returnToMenu}
+              onBackToMenu={returnToMenu}
             />
-          </div>
+          )}
+
+          <OfflineIndicator />
         </div>
-      </main>
-
-      {/* Modals */}
-      {gameScreen === 'PAUSED' && (
-        <PauseModal
-          onResume={() => setGameScreen('PLAYING')}
-          onRestart={startMatch}
-          onBackToMenu={returnToMenu}
-        />
       )}
 
-      {gameScreen === 'GAME_OVER' && winnerColor && (
-        <VictoryModal
-          winnerColor={winnerColor}
-          seats={seats}
-          stats={stats}
-          standings={standings}
-          onPlayAgain={startMatch}
-          onBackToMenu={returnToMenu}
-        />
-      )}
+      {authUser && (
+        <>
+          <OnlineLobbyModal
+            isOpen={onlineLobbyOpen}
+            onClose={() => setOnlineLobbyOpen(false)}
+            user={authUser}
+            authReady={authReady}
+            playerName={myProfile?.displayName}
+            activeMatch={onlineMatch}
+            onEnterMatch={(matchId) => setActiveOnlineMatchId(matchId)}
+            onLeaveMatchCleared={() => {
+              setActiveOnlineMatchId(null);
+              setOnlineMatch(null);
+              setPlayMode('offline');
+            }}
+            onOpenChat={() => setChatOpen(true)}
+            initialRoomCode={initialRoomCode}
+          />
 
-      <OfflineIndicator />
-    </div>
-      )}
+          <OnlineChatDrawer
+            isOpen={chatOpen}
+            onClose={() => setChatOpen(false)}
+            activePlayerColor={gameScreen === 'PLAYING' ? currentPlayer : 'spectator'}
+            onUnreadChange={setUnreadChatCount}
+            onVoiceStateChange={(inVoice, count) => {
+              setVoiceActive(inVoice);
+              setVoicePeerCount(count);
+            }}
+            preferredRoomId={activeOnlineMatchId}
+            playerName={myProfile?.displayName}
+          />
 
-      <OnlineChatDrawer
-        isOpen={chatOpen}
-        onClose={() => setChatOpen(false)}
-        activePlayerColor={gameScreen === 'PLAYING' ? currentPlayer : 'spectator'}
-        onUnreadChange={setUnreadChatCount}
-        onVoiceStateChange={(inVoice, count) => {
-          setVoiceActive(inVoice);
-          setVoicePeerCount(count);
-        }}
-      />
+          {profileModalOpen && (
+            <ProfileSetupModal
+              key={`${authUser.uid}-${myProfile?.displayName || 'new'}`}
+              isOpen={profileModalOpen}
+              onClose={() => setProfileModalOpen(false)}
+              user={authUser}
+              existingCard={myProfile}
+              requireCompletion={requireProfileSetup}
+              onSaved={(saved) => {
+                setMyProfile(saved);
+                setRequireProfileSetup(false);
+                setProfileModalOpen(false);
+                setSeats((prev) =>
+                  prev.map((s) =>
+                    s.color === 'red' && playMode === 'offline'
+                      ? { ...s, name: saved.displayName }
+                      : s
+                  )
+                );
+              }}
+            />
+          )}
+        </>
+      )}
     </ErrorBoundary>
   );
 }

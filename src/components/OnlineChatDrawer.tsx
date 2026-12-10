@@ -45,9 +45,15 @@ import {
   handleFirestoreError,
 } from '../firebase';
 import { PLAYER_META, PlayerColor } from '../game/ludoEngine';
+import {
+  PlayerCardData,
+  fetchPlayerCardsBatch,
+  getGenderLabel,
+} from '../game/playerProfileService';
 import { soundFx } from '../game/soundFx';
 import { useRoomVoiceChat } from '../hooks/useRoomVoiceChat';
 import { CHAT_GIFTS, GiftArtwork, GiftId } from './ChatGiftCatalog';
+import { PlayerAvatar } from './PlayerAvatar';
 
 export type ChatSenderColor = PlayerColor | 'spectator';
 
@@ -69,6 +75,8 @@ interface OnlineChatDrawerProps {
   activePlayerColor?: ChatSenderColor;
   onUnreadChange?: (count: number) => void;
   onVoiceStateChange?: (inVoice: boolean, peerCount: number) => void;
+  preferredRoomId?: string | null;
+  playerName?: string;
 }
 
 const QUICK_CHATS = ['गुड लक!', 'बढ़िया चाल!', '6 आया!', 'आपकी बारी!', 'GG!'];
@@ -95,13 +103,15 @@ export function OnlineChatDrawer({
   activePlayerColor = 'spectator',
   onUnreadChange,
   onVoiceStateChange,
+  preferredRoomId = null,
+  playerName,
 }: OnlineChatDrawerProps) {
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [roomId, setRoomId] = useState<string>('lounge');
+  const [roomId, setRoomId] = useState<string>(preferredRoomId || 'lounge');
   const [roomTitle, setRoomTitle] = useState<string>('Royal Lounge');
   const [roomReady, setRoomReady] = useState<boolean>(false);
   const [joinCodeInput, setJoinCodeInput] = useState<string>('');
@@ -110,6 +120,7 @@ export function OnlineChatDrawer({
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
+  const [senderCards, setSenderCards] = useState<Record<string, PlayerCardData>>({});
   const [draft, setDraft] = useState<string>('');
   const [sending, setSending] = useState<boolean>(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -118,6 +129,9 @@ export function OnlineChatDrawer({
   const lastSeenMessageIdRef = useRef<string | null>(null);
   const unreadCountRef = useRef<number>(0);
   const listBottomRef = useRef<HTMLDivElement | null>(null);
+
+  const resolvedName = (playerName || user?.displayName || 'Player').trim().slice(0, 40) || 'Player';
+  const isVerifiedAuth = Boolean(user && (user.emailVerified || user.phoneNumber));
 
   const {
     inVoice,
@@ -132,13 +146,19 @@ export function OnlineChatDrawer({
     roomId,
     roomReady,
     uid: user?.uid ?? null,
-    displayName: user?.displayName || 'Player',
-    emailVerified: Boolean(user?.emailVerified),
+    displayName: resolvedName,
+    emailVerified: isVerifiedAuth,
   });
 
   useEffect(() => {
     onVoiceStateChange?.(inVoice, peers.length);
   }, [inVoice, onVoiceStateChange, peers.length]);
+
+  useEffect(() => {
+    if (preferredRoomId && preferredRoomId !== roomId) {
+      setRoomId(preferredRoomId);
+    }
+  }, [preferredRoomId, roomId]);
 
   // Auth Readiness Gate
   useEffect(() => {
@@ -149,33 +169,20 @@ export function OnlineChatDrawer({
     return unsubscribe;
   }, []);
 
-  // Ensure signed-in user profile exists in /users/{uid} (strictly owner-isolated)
+  // Fetch public player cards for visible chat senders
   useEffect(() => {
-    if (!authReady || !user || !user.emailVerified) return;
-
-    const uid = user.uid;
-    const displayName = (user.displayName || 'Ludo Player').trim().slice(0, 40) || 'Ludo Player';
-    const email = (user.email || '').trim().slice(0, 120);
-    if (!email) return;
-
-    const profileRef = doc(db, 'users', uid);
-    void (async () => {
-      try {
-        const snap = await getDoc(profileRef);
-        if (!snap.exists()) {
-          await setDoc(profileRef, {
-            uid,
-            displayName,
-            email,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+    if (!authReady || !user || messages.length === 0) return;
+    const uids = messages.map((m) => m.senderUid);
+    let cancelled = false;
+    void fetchPlayerCardsBatch(uids).then((cards) => {
+      if (!cancelled) {
+        setSenderCards((prev) => ({ ...prev, ...cards }));
       }
-    })();
-  }, [authReady, user]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, messages, user]);
 
   // Ensure 'lounge' exists when selected by a signed-in user
   useEffect(() => {
@@ -192,7 +199,7 @@ export function OnlineChatDrawer({
       const roomRef = doc(db, 'rooms', roomId);
       try {
         const snap = await getDoc(roomRef);
-        if (!snap.exists() && roomId === 'lounge' && user.emailVerified) {
+        if (!snap.exists() && roomId === 'lounge' && isVerifiedAuth) {
           await setDoc(roomRef, {
             roomId: 'lounge',
             title: 'Royal Lounge',
@@ -327,12 +334,12 @@ export function OnlineChatDrawer({
   };
 
   const handleCreatePrivateRoom = async () => {
-    if (!user || !user.emailVerified || roomBusy) return;
+    if (!user || !isVerifiedAuth || roomBusy) return;
     setRoomBusy(true);
     setRoomError(null);
 
     const newCode = generateRoomCode();
-    const displayName = (user.displayName || 'Player').trim().slice(0, 40) || 'Player';
+    const displayName = resolvedName;
 
     try {
       const batch = writeBatch(db);
@@ -361,7 +368,7 @@ export function OnlineChatDrawer({
 
   const handleJoinRoom = async (e: FormEvent) => {
     e.preventDefault();
-    if (!user || !user.emailVerified || roomBusy) return;
+    if (!user || !isVerifiedAuth || roomBusy) return;
 
     const code = joinCodeInput.trim().toUpperCase();
     if (!VALID_ID_REGEX.test(code)) {
@@ -383,11 +390,10 @@ export function OnlineChatDrawer({
 
       const data = roomSnap.data();
       if (!data.isPublic && data.ownerId !== user.uid) {
-        const displayName = (user.displayName || 'Player').trim().slice(0, 40) || 'Player';
         await setDoc(doc(db, 'rooms', code, 'members', user.uid), {
           uid: user.uid,
           roomId: code,
-          displayName,
+          displayName: resolvedName,
           joinedAt: serverTimestamp(),
         });
       }
@@ -402,11 +408,10 @@ export function OnlineChatDrawer({
   };
 
   const sendMessageText = async (rawText: string) => {
-    if (!user || !user.emailVerified || !roomReady || sending) return;
+    if (!user || !isVerifiedAuth || !roomReady || sending) return;
     const text = rawText.trim().slice(0, 240);
     if (!text) return;
 
-    const senderName = (user.displayName || 'Player').trim().slice(0, 40) || 'Player';
     setSending(true);
     setSendError(null);
 
@@ -414,7 +419,7 @@ export function OnlineChatDrawer({
       await addDoc(collection(db, 'rooms', roomId, 'messages'), {
         roomId,
         senderUid: user.uid,
-        senderName,
+        senderName: resolvedName,
         senderColor: activePlayerColor,
         text,
         messageType: 'text',
@@ -431,11 +436,10 @@ export function OnlineChatDrawer({
   };
 
   const sendGift = async (giftId: GiftId) => {
-    if (!user || !user.emailVerified || !roomReady || sending) return;
+    if (!user || !isVerifiedAuth || !roomReady || sending) return;
     const gift = CHAT_GIFTS.find((g) => g.id === giftId);
     if (!gift) return;
 
-    const senderName = (user.displayName || 'Player').trim().slice(0, 40) || 'Player';
     setSending(true);
     setSendError(null);
 
@@ -443,7 +447,7 @@ export function OnlineChatDrawer({
       await addDoc(collection(db, 'rooms', roomId, 'messages'), {
         roomId,
         senderUid: user.uid,
-        senderName,
+        senderName: resolvedName,
         senderColor: activePlayerColor,
         text: gift.caption,
         messageType: 'gift',
@@ -729,14 +733,17 @@ export function OnlineChatDrawer({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          aria-hidden="true"
-                          className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: dotColor }}
+                      <div className="flex min-w-0 items-center gap-2">
+                        <PlayerAvatar
+                          card={senderCards[msg.senderUid]}
+                          borderColor={dotColor}
+                          size="xs"
                         />
                         <span className="truncate font-semibold text-[#EADBC0]">
-                          {msg.senderName}
+                          {senderCards[msg.senderUid]?.displayName || msg.senderName}
+                          {getGenderLabel(senderCards[msg.senderUid]?.gender)
+                            ? ` (${getGenderLabel(senderCards[msg.senderUid]?.gender)})`
+                            : ''}
                         </span>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-[#9D8A70]">

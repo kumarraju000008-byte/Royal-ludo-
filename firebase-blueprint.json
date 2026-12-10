@@ -17,8 +17,11 @@
         },
         "email": {
           "type": "string",
-          "format": "email",
           "maxLength": 120
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 24
         },
         "createdAt": {
           "type": "string",
@@ -29,7 +32,46 @@
           "format": "date-time"
         }
       },
-      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+      "required": ["uid", "displayName", "email", "phoneNumber", "createdAt", "updatedAt"]
+    },
+    "PlayerCard": {
+      "title": "PlayerCard",
+      "description": "Public non-PII player identity card with name, gender, emoji, or compressed avatar photo.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["male", "female", "other", "unspecified"]
+        },
+        "avatarType": {
+          "type": "string",
+          "enum": ["emoji", "photo"]
+        },
+        "avatarEmoji": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "avatarPhoto": {
+          "type": "string",
+          "maxLength": 60000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "gender", "avatarType", "avatarEmoji", "avatarPhoto", "updatedAt"]
     },
     "ChatRoom": {
       "title": "ChatRoom",
@@ -202,12 +244,106 @@
         }
       },
       "required": ["roomId", "fromUid", "toUid", "signalType", "payload", "createdAt"]
+    },
+    "OnlineMatch": {
+      "title": "OnlineMatch",
+      "description": "Real-time multiplayer Ludo room supporting private codes and public matchmaking.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "hostUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "maxPlayers": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "finished"]
+        },
+        "seatOrder": {
+          "type": "array"
+        },
+        "playerUids": {
+          "type": "array"
+        },
+        "seats": {
+          "type": "object"
+        },
+        "tokens": {
+          "type": "object"
+        },
+        "currentPlayer": {
+          "type": "string",
+          "enum": ["red", "green", "yellow", "blue"]
+        },
+        "turnPhase": {
+          "type": "string",
+          "enum": ["AWAIT_ROLL", "AWAIT_MOVE"]
+        },
+        "diceValue": {
+          "type": "integer"
+        },
+        "consecutiveSixes": {
+          "type": "integer"
+        },
+        "winnerColor": {
+          "type": "string",
+          "enum": ["none", "red", "green", "yellow", "blue"]
+        },
+        "lastActionText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "matchId",
+        "isPublic",
+        "hostUid",
+        "maxPlayers",
+        "status",
+        "seatOrder",
+        "playerUids",
+        "seats",
+        "tokens",
+        "currentPlayer",
+        "turnPhase",
+        "diceValue",
+        "consecutiveSixes",
+        "winnerColor",
+        "lastActionText",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user profile readable and writable only by the owner."
+    },
+    "/playerCards/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerCard" },
+      "description": "Public non-PII player display cards (name, gender, avatar) readable by signed-in players."
     },
     "/rooms/{roomId}": {
       "schema": { "$ref": "#/entities/ChatRoom" },
@@ -228,6 +364,10 @@
     "/rooms/{roomId}/voiceSignals/{signalId}": {
       "schema": { "$ref": "#/entities/VoiceSignal" },
       "description": "Directed WebRTC signaling messages between peers in a room."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/OnlineMatch" },
+      "description": "Synchronized multiplayer Ludo matches for private rooms and matchmaking."
     }
   }
 }

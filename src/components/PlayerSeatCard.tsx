@@ -5,6 +5,8 @@ import {
   SeatConfig,
   TokenState,
 } from '../game/ludoEngine';
+import { PlayerCardData, getGenderLabel } from '../game/playerProfileService';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface PlayerSeatCardProps {
   seat: SeatConfig;
@@ -12,6 +14,7 @@ interface PlayerSeatCardProps {
   stats: PlayerStats;
   isCurrentTurn: boolean;
   turnPhaseLabel: string;
+  avatarCard?: PlayerCardData | null;
 }
 
 export function PlayerSeatCard({
@@ -20,10 +23,12 @@ export function PlayerSeatCard({
   stats,
   isCurrentTurn,
   turnPhaseLabel,
+  avatarCard,
 }: PlayerSeatCardProps) {
   const meta = PLAYER_META[seat.color];
   const homeCount = tokens.filter((t) => t.progress === 56).length;
   const activeCount = tokens.filter((t) => t.progress >= 0 && t.progress < 56).length;
+  const genderLabel = getGenderLabel(avatarCard?.gender);
 
   return (
     <div
@@ -33,31 +38,40 @@ export function PlayerSeatCard({
           : 'border-[#E5B94C]/15 bg-[#211712]/90 opacity-85'
       }`}
     >
-      {/* Top Row: Token Emblem + Name + Seat Kind */}
+      {/* Top Row: Avatar/Token Emblem + Name + Seat Kind */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[#FAF4E6]"
-            style={{ backgroundColor: meta.hex }}
-          >
-            <span className="h-2 w-2 rounded-full bg-[#FAF4E6]" />
-          </span>
-          <span className="truncate text-sm font-semibold text-[#FAF4E6]">
-            {seat.name.trim() || meta.defaultName}
-          </span>
+          {avatarCard ? (
+            <PlayerAvatar card={avatarCard} borderColor={meta.hex} size="sm" />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[#FAF4E6]"
+              style={{ backgroundColor: meta.hex }}
+            >
+              <span className="h-2 w-2 rounded-full bg-[#FAF4E6]" />
+            </span>
+          )}
+          <div className="min-w-0">
+            <span className="block truncate text-sm font-semibold text-[#FAF4E6]">
+              {seat.name.trim() || meta.defaultName}
+            </span>
+            {genderLabel && (
+              <span className="block text-[10px] text-[#C5B193]">{genderLabel}</span>
+            )}
+          </div>
         </div>
 
         <span className="flex shrink-0 items-center gap-1 text-xs text-[#C7B497]">
           {seat.type === 'bot' ? (
             <>
               <Bot className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Bot</span>
+              <span>बॉट</span>
             </>
           ) : (
             <>
               <User className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Human</span>
+              <span>खिलाड़ी</span>
             </>
           )}
         </span>
