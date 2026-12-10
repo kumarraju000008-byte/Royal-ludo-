@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';
-import { Menu, MessageSquare, Mic, Music, Pause, Volume2, VolumeX } from 'lucide-react';
+import { Languages, Menu, MessageSquare, Mic, Music, Pause, Volume2, VolumeX } from 'lucide-react';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PauseModal, VictoryModal } from './components/GameModals';
+import { LanguageModal } from './components/LanguageModal';
 import { LudoBoard } from './components/LudoBoard';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OnlineChatDrawer } from './components/OnlineChatDrawer';
@@ -16,6 +17,7 @@ import { TactileDice } from './components/TactileDice';
 import { TitleScreen } from './components/TitleScreen';
 import { auth } from './firebase';
 import { bgMusic } from './game/bgMusic';
+import { useLanguage } from './game/i18n';
 import {
   LegalMove,
   PLAYER_META,
@@ -89,6 +91,7 @@ function getInitialRoomCodeFromUrl(): string {
 }
 
 export default function App() {
+  const { t, activeOption } = useLanguage();
   const [gameScreen, setGameScreen] = useState<GameScreen>('TITLE_MENU');
   const [playMode, setPlayMode] = useState<PlayMode>('offline');
   const [seats, setSeats] = useState<SeatConfig[]>(DEFAULT_SEATS);
@@ -103,7 +106,7 @@ export default function App() {
   const [diceValue, setDiceValue] = useState<number>(6);
   const [consecutiveSixes, setConsecutiveSixes] = useState<number>(0);
   const [legalMoves, setLegalMoves] = useState<LegalMove[]>([]);
-  const [statusMessage, setStatusMessage] = useState<string>('पासा घुमाकर खेल शुरू करें');
+  const [statusMessage, setStatusMessage] = useState<string>(() => t.initialPrompt);
   const [eventFeed, setEventFeed] = useState<string[]>([]);
   const [captureBursts, setCaptureBursts] = useState<CaptureBurst[]>([]);
   const [winnerColor, setWinnerColor] = useState<PlayerColor | null>(null);
@@ -114,6 +117,7 @@ export default function App() {
   const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
   const [voiceActive, setVoiceActive] = useState<boolean>(false);
   const [voicePeerCount, setVoicePeerCount] = useState<number>(0);
+  const [languageModalOpen, setLanguageModalOpen] = useState<boolean>(false);
 
   // Auth, Player Profile & Online Matchmaking State
   const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
@@ -443,11 +447,11 @@ export default function App() {
       soundFx.unlock(false);
       bgMusic.unlock();
       soundFx.playGameStart();
-      setEventFeed([`ऑफलाइन मैच शुरू · ${effectiveColors.length} खिलाड़ी`]);
-      setStatusMessage(`${firstName} की बारी — पासा घुमाएं`);
+      setEventFeed([t.offlineStarted(effectiveColors.length)]);
+      setStatusMessage(t.turnPrompt(firstName));
       setGameScreen('PLAYING');
     },
-    [clearAllTimers, seats]
+    [clearAllTimers, seats, t]
   );
 
   const returnToMenu = useCallback(() => {
@@ -548,7 +552,7 @@ export default function App() {
           return next;
         });
 
-        let actionSummary = `${moverName} ने गोटी #${move.tokenId + 1} चली`;
+        let actionSummary = t.tokenMovedMsg(moverName, move.tokenId + 1);
 
         if (move.captures.length > 0) {
           soundFx.playCapture();
@@ -579,14 +583,14 @@ export default function App() {
           const capNames = move.captures
             .map((c) => getSeatDisplayName(c.color))
             .join(', ');
-          actionSummary = `${moverName} ने ${capNames} की गोटी काटी!`;
+          actionSummary = t.tokenCapturedMsg(moverName, capNames);
           pushEvent(actionSummary);
         } else if (move.exitsYard) {
-          actionSummary = `${moverName} ने गोटी #${move.tokenId + 1} बाहर निकाली`;
+          actionSummary = t.tokenExitedMsg(moverName, move.tokenId + 1);
           pushEvent(actionSummary);
         } else if (move.reachesHome) {
           soundFx.playHomeGoal();
-          actionSummary = `${moverName} की गोटी #${move.tokenId + 1} घर पहुँची!`;
+          actionSummary = t.tokenHomeMsg(moverName, move.tokenId + 1);
           pushEvent(actionSummary);
         }
 
@@ -620,7 +624,7 @@ export default function App() {
               [movingColor]: { ...prev[movingColor], finishedOrder: 1 },
             }));
             setWinnerColor(movingColor);
-            const winMsg = `${moverName} मैच जीत गए!`;
+            const winMsg = t.winMatchMsg(moverName);
             setStatusMessage(winMsg);
             soundFx.playVictory();
             setGameScreen('GAME_OVER');
@@ -647,14 +651,15 @@ export default function App() {
           const nextPlayerColor = getsBonusRoll ? movingColor : getNextPlayer(movingColor);
           const nextSixStreak = getsBonusRoll ? consecutiveSixes : 0;
           const nextMsg = getsBonusRoll
-            ? `${
+            ? t.bonusTurnMsg(
                 move.captures.length > 0
-                  ? 'काटने का बोनस!'
+                  ? t.bonusCut
                   : move.reachesHome
-                  ? 'होम बोनस!'
-                  : '6 आया!'
-              } ${moverName} फिर खेलेंगे`
-            : `${getSeatDisplayName(nextPlayerColor)} की बारी`;
+                  ? t.bonusHome
+                  : t.bonusSix,
+                moverName
+              )
+            : t.turnPrompt(getSeatDisplayName(nextPlayerColor));
 
           setConsecutiveSixes(nextSixStreak);
           setCurrentPlayer(nextPlayerColor);
@@ -689,6 +694,7 @@ export default function App() {
       playMode,
       pushEvent,
       scheduleTimeout,
+      t,
     ]
   );
 
@@ -732,13 +738,13 @@ export default function App() {
       // Three consecutive 6s rule
       if (nextSixStreak >= 3) {
         soundFx.playPassTurn();
-        const msg = `लगातार तीन 6! ${rollerName} की बारी रद्द`;
+        const msg = t.threeSixesMsg(rollerName);
         pushEvent(msg);
         setStatusMessage(msg);
         scheduleTimeout(() => {
           if (matchSessionRef.current !== session) return;
           const nextColor = getNextPlayer(roller);
-          const nextMsg = `${getSeatDisplayName(nextColor)} की बारी`;
+          const nextMsg = t.turnPrompt(getSeatDisplayName(nextColor));
           setConsecutiveSixes(0);
           setCurrentPlayer(nextColor);
           setStatusMessage(nextMsg);
@@ -764,7 +770,7 @@ export default function App() {
       const moves = getLegalMoves(tokensRef.current, activeColors, roller, finalRoll);
       if (moves.length === 0) {
         soundFx.playPassTurn();
-        const noMoveMsg = `${rollerName} का ${finalRoll} आया — कोई चाल नहीं`;
+        const noMoveMsg = t.noMovesMsg(rollerName, finalRoll);
         setStatusMessage(noMoveMsg);
         pushEvent(noMoveMsg);
         scheduleTimeout(() => {
@@ -772,7 +778,7 @@ export default function App() {
           const nextColor = getNextPlayer(roller);
           setConsecutiveSixes(0);
           setCurrentPlayer(nextColor);
-          setStatusMessage(`${getSeatDisplayName(nextColor)} की बारी`);
+          setStatusMessage(t.turnPrompt(getSeatDisplayName(nextColor)));
           setTurnPhase('AWAIT_ROLL');
 
           if (playMode === 'online' && activeOnlineMatchId) {
@@ -794,8 +800,8 @@ export default function App() {
 
       const movePrompt =
         moves.length === 1
-          ? `${rollerName} का ${finalRoll} आया — गोटी #${moves[0].tokenId + 1} चलें`
-          : `${rollerName} का ${finalRoll} आया — गोटी चुनें`;
+          ? t.rolledMoveOne(rollerName, finalRoll, moves[0].tokenId + 1)
+          : t.rolledMoveSelect(rollerName, finalRoll);
 
       setLegalMoves(moves);
       setStatusMessage(movePrompt);
@@ -829,6 +835,7 @@ export default function App() {
     playMode,
     pushEvent,
     scheduleTimeout,
+    t,
     turnPhase,
   ]);
 
@@ -878,6 +885,13 @@ export default function App() {
   // Keyboard shortcuts across screens
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (languageModalOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setLanguageModalOpen(false);
+        }
+        return;
+      }
       if (authGateOpen || profileModalOpen) return;
 
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
@@ -962,6 +976,7 @@ export default function App() {
     executeMove,
     gameScreen,
     handleRollDice,
+    languageModalOpen,
     legalMoves,
     onlineLobbyOpen,
     playMode,
@@ -982,17 +997,28 @@ export default function App() {
   const turnPhaseLabel =
     turnPhase === 'AWAIT_ROLL'
       ? canHumanInteractTurn
-        ? 'आपकी बारी'
+        ? t.yourTurn
         : currentSeat?.type === 'bot'
-        ? 'बॉट चल रहा है'
-        : 'इंतज़ार करें'
+        ? t.botThinking
+        : t.pleaseWait
       : turnPhase === 'ROLLING'
-      ? 'पासा घूम रहा...'
+      ? t.rolling
       : turnPhase === 'AWAIT_MOVE'
       ? canHumanInteractTurn
-        ? 'गोटी चुनें'
-        : 'चाल चल रही है'
-      : 'चल रही है...';
+        ? t.chooseToken
+        : t.moving
+      : t.waitingStatus;
+
+  const diceActionLabel =
+    turnPhase === 'ROLLING'
+      ? t.rollingDiceBtn
+      : turnPhase === 'AWAIT_MOVE'
+      ? canHumanInteractTurn
+        ? t.selectTokenBtn
+        : t.movingTokenBtn
+      : canHumanInteractTurn
+      ? t.rollDiceBtn
+      : t.waitingBtn;
 
   const redSeat = activeSeats.find((s) => s.color === 'red') ?? null;
   const blueSeat = activeSeats.find((s) => s.color === 'blue') ?? null;
@@ -1026,7 +1052,7 @@ export default function App() {
             <polygon points="14,50 50,50 32,32" fill="#2463B8" />
             <circle cx="32" cy="32" r="7" fill="#FAF4E6" />
           </svg>
-          <p className="text-sm font-bold text-[#FFE074]">रॉयल लूडो लोड हो रहा है...</p>
+          <p className="text-sm font-bold text-[#FFE074]">{t.loadingApp}</p>
         </div>
       ) : !authUser && authGateOpen ? (
         <AuthGateScreen
@@ -1034,6 +1060,7 @@ export default function App() {
             setAuthGateOpen(false);
             setPendingAuthAction(null);
           }}
+          onOpenLanguage={() => setLanguageModalOpen(true)}
         />
       ) : gameScreen === 'TITLE_MENU' ? (
         <TitleScreen
@@ -1075,6 +1102,7 @@ export default function App() {
           unreadChatCount={unreadChatCount}
           voiceActive={voiceActive}
           voicePeerCount={voicePeerCount}
+          onOpenLanguage={() => setLanguageModalOpen(true)}
         />
       ) : (
         <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-gradient-to-b from-[#193A8B] via-[#112A66] to-[#09183E]">
@@ -1112,12 +1140,12 @@ export default function App() {
                   style={{ fontFamily: 'var(--font-display)' }}
                   className="text-sm sm:text-lg font-bold tracking-tight text-white"
                 >
-                  रॉयल लूडो
+                  {t.appName}
                 </span>
                 <span className="text-[9px] sm:text-[10px] font-mono text-[#BFDBFE]">
                   {playMode === 'online' && activeOnlineMatchId
-                    ? `ऑनलाइन · ${activeOnlineMatchId}`
-                    : 'ऑफलाइन मैच'}
+                    ? t.onlineMatchTag(activeOnlineMatchId)
+                    : t.offlineMatchTag}
                 </span>
               </div>
             </div>
@@ -1137,8 +1165,17 @@ export default function App() {
               <PWAInstallButton compact />
               <button
                 type="button"
+                onClick={() => setLanguageModalOpen(true)}
+                aria-label={t.changeLanguage}
+                className="hidden h-10 items-center gap-1 rounded-xl border-2 border-[#F5C542]/65 bg-[#0C245B]/95 px-2.5 text-xs font-bold text-[#FFE074] transition-colors hover:border-[#F5C542] lg:flex whitespace-nowrap shrink-0"
+              >
+                <Languages className="h-3.5 w-3.5 text-[#FFE074]" aria-hidden="true" />
+                <span>{activeOption.shortCode}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setChatOpen(true)}
-                aria-label="वॉइस और लाइव चैट खोलें"
+                aria-label={t.openChatAria}
                 className={`hidden h-10 items-center gap-1.5 rounded-xl border-2 px-3 text-xs font-bold transition-colors lg:flex whitespace-nowrap shrink-0 ${
                   voiceActive
                     ? 'border-[#FFE074] bg-[#1D7A4A] text-white'
@@ -1152,16 +1189,16 @@ export default function App() {
                 )}
                 <span>
                   {voiceActive
-                    ? `वॉइस (${voicePeerCount})`
+                    ? t.voiceLiveLabel(voicePeerCount)
                     : unreadChatCount > 0
-                    ? `चैट (${unreadChatCount})`
-                    : 'चैट'}
+                    ? `${t.chatLabel} (${unreadChatCount})`
+                    : t.chatLabel}
                 </span>
               </button>
               <button
                 type="button"
                 onClick={() => setMusicEnabled((prev) => !prev)}
-                aria-label={musicEnabled ? 'संगीत बंद करें' : 'संगीत चालू करें'}
+                aria-label={musicEnabled ? t.musicOffAria : t.musicOnAria}
                 className={`hidden h-10 w-10 items-center justify-center rounded-xl border-2 transition-colors lg:flex ${
                   musicEnabled
                     ? 'border-[#F5C542]/65 bg-[#0C245B]/95 text-[#FFE074]'
@@ -1173,7 +1210,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setMuted((m) => !m)}
-                aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+                aria-label={muted ? t.soundOnAria : t.soundOffAria}
                 className="hidden h-10 w-10 items-center justify-center rounded-xl border-2 border-[#F5C542]/50 bg-[#0C245B]/95 text-[#FFE074] transition-colors lg:flex"
               >
                 {muted ? <VolumeX className="h-4 w-4 text-white/60" /> : <Volume2 className="h-4 w-4" />}
@@ -1184,11 +1221,11 @@ export default function App() {
                   if (playMode === 'offline') clearAllTimers();
                   setGameScreen('PAUSED');
                 }}
-                aria-label="मैच मेन्यू"
+                aria-label={t.openMenu}
                 className="hidden h-10 items-center gap-1.5 rounded-xl border-2 border-[#F5C542]/50 bg-[#0C245B]/95 px-3 text-xs font-bold text-white transition-colors hover:border-[#F5C542] lg:flex whitespace-nowrap shrink-0"
               >
                 <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{playMode === 'online' ? 'मेन्यू' : 'रोकें'}</span>
+                <span>{playMode === 'online' ? t.menuLabel : t.pauseLabel}</span>
               </button>
             </div>
           </header>
@@ -1237,7 +1274,7 @@ export default function App() {
                         {seat.name.trim() || meta.defaultName}
                       </span>
                       <span className="block font-mono text-[9px] font-bold text-[#FFE074] tabular-nums">
-                        {isTurn ? turnPhaseLabel : `घर ${homeCount}/4`}
+                        {isTurn ? turnPhaseLabel : t.homeProgress(homeCount, 4)}
                       </span>
                     </div>
                   </div>
@@ -1317,18 +1354,10 @@ export default function App() {
                               onClick={handleRollDice}
                               className="h-9 w-full rounded-lg bg-[#F5C542] px-2.5 text-xs font-bold text-[#141108] transition-colors hover:bg-[#FFE074] disabled:cursor-not-allowed disabled:bg-[#193372] disabled:text-[#93C5FD]"
                             >
-                              {turnPhase === 'ROLLING'
-                                ? 'घूम रहा...'
-                                : turnPhase === 'AWAIT_MOVE'
-                                ? canHumanInteractTurn
-                                  ? 'गोटी चुनें'
-                                  : 'चल रही...'
-                                : canHumanInteractTurn
-                                ? 'पासा घुमाएं'
-                                : 'प्रतीक्षा...'}
+                              {diceActionLabel}
                             </button>
                             <p className="font-mono text-[10px] text-[#BFDBFE] tabular-nums">
-                              अंक: {diceValue}
+                              {t.rollValueLabel}: {diceValue}
                               {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
                             </p>
                           </div>
@@ -1340,7 +1369,7 @@ export default function App() {
               </div>
 
               <div className="flex flex-col gap-1.5 rounded-2xl border border-white/15 bg-[#0C2154]/90 p-3">
-                <span className="text-xs font-bold text-[#FFE074]">हाल की चालें</span>
+                <span className="text-xs font-bold text-[#FFE074]">{t.recentMoves}</span>
                 <div className="flex flex-col gap-1 text-xs text-[#BFDBFE]">
                   {eventFeed.map((item, idx) => (
                     <p
@@ -1388,18 +1417,10 @@ export default function App() {
                               onClick={handleRollDice}
                               className="h-9 w-full rounded-lg bg-[#F5C542] px-2.5 text-xs font-bold text-[#141108] transition-colors hover:bg-[#FFE074] disabled:cursor-not-allowed disabled:bg-[#193372] disabled:text-[#93C5FD]"
                             >
-                              {turnPhase === 'ROLLING'
-                                ? 'घूम रहा...'
-                                : turnPhase === 'AWAIT_MOVE'
-                                ? canHumanInteractTurn
-                                  ? 'गोटी चुनें'
-                                  : 'चल रही...'
-                                : canHumanInteractTurn
-                                ? 'पासा घुमाएं'
-                                : 'प्रतीक्षा...'}
+                              {diceActionLabel}
                             </button>
                             <p className="font-mono text-[10px] text-[#BFDBFE] tabular-nums">
-                              अंक: {diceValue}
+                              {t.rollValueLabel}: {diceValue}
                               {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
                             </p>
                           </div>
@@ -1463,18 +1484,10 @@ export default function App() {
                               onClick={handleRollDice}
                               className="h-9 w-full rounded-lg bg-[#F5C542] px-2.5 text-xs font-bold text-[#141108] transition-colors hover:bg-[#FFE074] disabled:cursor-not-allowed disabled:bg-[#193372] disabled:text-[#93C5FD]"
                             >
-                              {turnPhase === 'ROLLING'
-                                ? 'घूम रहा...'
-                                : turnPhase === 'AWAIT_MOVE'
-                                ? canHumanInteractTurn
-                                  ? 'गोटी चुनें'
-                                  : 'चल रही...'
-                                : canHumanInteractTurn
-                                ? 'पासा घुमाएं'
-                                : 'प्रतीक्षा...'}
+                              {diceActionLabel}
                             </button>
                             <p className="font-mono text-[10px] text-[#BFDBFE] tabular-nums">
-                              अंक: {diceValue}
+                              {t.rollValueLabel}: {diceValue}
                               {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
                             </p>
                           </div>
@@ -1520,18 +1533,10 @@ export default function App() {
                               onClick={handleRollDice}
                               className="h-9 w-full rounded-lg bg-[#F5C542] px-2.5 text-xs font-bold text-[#141108] transition-colors hover:bg-[#FFE074] disabled:cursor-not-allowed disabled:bg-[#193372] disabled:text-[#93C5FD]"
                             >
-                              {turnPhase === 'ROLLING'
-                                ? 'घूम रहा...'
-                                : turnPhase === 'AWAIT_MOVE'
-                                ? canHumanInteractTurn
-                                  ? 'गोटी चुनें'
-                                  : 'चल रही...'
-                                : canHumanInteractTurn
-                                ? 'पासा घुमाएं'
-                                : 'प्रतीक्षा...'}
+                              {diceActionLabel}
                             </button>
                             <p className="font-mono text-[10px] text-[#BFDBFE] tabular-nums">
-                              अंक: {diceValue}
+                              {t.rollValueLabel}: {diceValue}
                               {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
                             </p>
                           </div>
@@ -1585,7 +1590,7 @@ export default function App() {
                         {seat.name.trim() || meta.defaultName}
                       </span>
                       <span className="block font-mono text-[9px] font-bold text-[#FFE074] tabular-nums">
-                        {isTurn ? turnPhaseLabel : `घर ${homeCount}/4`}
+                        {isTurn ? turnPhaseLabel : t.homeProgress(homeCount, 4)}
                       </span>
                     </div>
                   </div>
@@ -1632,7 +1637,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setChatOpen(true)}
-                aria-label="चैट खोलें"
+                aria-label={t.openChatAria}
                 className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-[#112A66] text-[#FFE074]"
               >
                 <MessageSquare className="h-4 w-4" aria-hidden="true" />
@@ -1646,7 +1651,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setChatOpen(true)}
-                aria-label="वॉइस चैट खोलें"
+                aria-label={t.openChatAria}
                 className={`flex h-9 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold ${
                   voiceActive
                     ? 'border-[#FFE074] bg-[#16A34A] text-white'
@@ -1654,15 +1659,25 @@ export default function App() {
                 }`}
               >
                 <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{voiceActive ? voicePeerCount : 'वॉइस'}</span>
+                <span>{voiceActive ? voicePeerCount : t.voiceLabel}</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setLanguageModalOpen(true)}
+                aria-label={t.changeLanguage}
+                className="flex h-9 items-center gap-1 rounded-lg border border-[#F5C542]/60 bg-[#112A66] px-2 text-[11px] font-bold text-[#FFE074]"
+              >
+                <Languages className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{activeOption.shortCode}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setMusicEnabled((prev) => !prev)}
-                aria-label={musicEnabled ? 'संगीत बंद करें' : 'संगीत चालू करें'}
+                aria-label={musicEnabled ? t.musicOffAria : t.musicOnAria}
                 className={`flex h-9 w-9 items-center justify-center rounded-lg border ${
                   musicEnabled
                     ? 'border-[#F5C542]/70 bg-[#112A66] text-[#FFE074]'
@@ -1675,7 +1690,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setMuted((m) => !m)}
-                aria-label={muted ? 'आवाज़ चालू करें' : 'आवाज़ बंद करें'}
+                aria-label={muted ? t.soundOnAria : t.soundOffAria}
                 className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-[#112A66] text-[#FFE074]"
               >
                 {muted ? <VolumeX className="h-4 w-4 text-white/60" /> : <Volume2 className="h-4 w-4" />}
@@ -1687,7 +1702,7 @@ export default function App() {
                   if (playMode === 'offline') clearAllTimers();
                   setGameScreen('PAUSED');
                 }}
-                aria-label="मैच मेन्यू खोलें"
+                aria-label={t.openMenu}
                 className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/25 bg-[#112A66] text-white"
               >
                 <Menu className="h-4 w-4" aria-hidden="true" />
@@ -1701,6 +1716,7 @@ export default function App() {
               onResume={() => setGameScreen('PLAYING')}
               onRestart={playMode === 'offline' ? () => startOfflineMatch() : returnToMenu}
               onBackToMenu={returnToMenu}
+              onOpenLanguage={() => setLanguageModalOpen(true)}
             />
           )}
 
@@ -1776,6 +1792,10 @@ export default function App() {
           )}
         </>
       )}
+      <LanguageModal
+        isOpen={languageModalOpen}
+        onClose={() => setLanguageModalOpen(false)}
+      />
     </ErrorBoundary>
   );
 }

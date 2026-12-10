@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy, Download, ExternalLink, X } from 'lucide-react';
+import { useLanguage } from '../game/i18n';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
@@ -8,6 +9,7 @@ interface PWAInstallButtonProps {
 
 export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { t } = useLanguage();
   const [showGuide, setShowGuide] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -43,14 +45,14 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
       <button
         type="button"
         onClick={handleClick}
-        aria-label="Install Royal Ludo App"
+        aria-label={t.pwaInstallFull}
         className={`flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#E5B94C]/65 bg-[#0A3075]/95 text-xs font-semibold text-[#FFE074] transition-colors hover:border-[#E5B94C] focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0 ${
-          compact ? 'h-10 w-10 sm:w-auto sm:px-3' : 'h-10 px-3.5'
+          compact ? 'h-9 w-9 sm:h-10 sm:w-auto sm:px-3' : 'h-10 px-3.5'
         }`}
       >
         <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className={compact ? 'hidden sm:inline' : ''}>
-          {compact ? 'Install' : 'Install App'}
+          {compact ? t.pwaInstallCompact : t.pwaInstallFull}
         </span>
       </button>
 
@@ -68,12 +70,12 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
                 style={{ fontFamily: 'var(--font-display)' }}
                 className="text-xl font-bold text-[#FAF4E6]"
               >
-                {isIOS ? 'Install on iPhone / iPad' : 'Install Royal Ludo'}
+                {isIOS ? t.pwaTitleIOS : t.pwaTitleDefault}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                aria-label="Close install instructions"
+                aria-label={t.close}
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-[#C5B193] hover:bg-white/10 hover:text-[#FAF4E6]"
               >
                 <X className="h-4 w-4" />
@@ -82,25 +84,23 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
 
             {isIOS ? (
               <ol className="mt-3 space-y-2 text-sm leading-relaxed text-[#DFD0B7]">
-                <li>1. Open this game in <strong>Safari</strong> (not inside an embedded preview).</li>
-                <li>2. Tap the <strong>Share</strong> button in Safari&apos;s toolbar.</li>
-                <li>3. Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+                <li>{t.pwaIOS1}</li>
+                <li>{t.pwaIOS2}</li>
+                <li>{t.pwaIOS3}</li>
               </ol>
             ) : isInIframe ? (
               <div className="mt-3 space-y-2.5 text-sm leading-relaxed text-[#DFD0B7]">
-                <p>
-                  Browsers block app installation inside preview frames. Open the game directly in a browser tab first:
-                </p>
+                <p>{t.pwaIframeIntro}</p>
                 <ol className="space-y-1.5 text-xs text-[#CBB99C]">
-                  <li>1. Click <strong>Open in Browser Tab</strong> below.</li>
-                  <li>2. Then tap <strong>Install App</strong> or browser menu (<strong>⋮</strong>) → <strong>Install Royal Ludo</strong>.</li>
+                  <li>{t.pwaIframe1}</li>
+                  <li>{t.pwaIframe2}</li>
                 </ol>
               </div>
             ) : (
               <ol className="mt-3 space-y-2 text-sm leading-relaxed text-[#DFD0B7]">
-                <li>1. Open your browser menu (<strong>⋮</strong> in Chrome or Edge).</li>
-                <li>2. Select <strong>Install Royal Ludo</strong> or <strong>Add to Home Screen</strong>.</li>
-                <li>3. Launch directly from your home screen or desktop, even offline.</li>
+                <li>{t.pwaBrowser1}</li>
+                <li>{t.pwaBrowser2}</li>
+                <li>{t.pwaBrowser3}</li>
               </ol>
             )}
 
@@ -113,7 +113,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
                   className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#E5B94C] px-4 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] whitespace-nowrap"
                 >
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Open in Browser Tab</span>
+                  <span>{t.pwaOpenTab}</span>
                 </a>
               )}
 
@@ -126,12 +126,12 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
                   {copied ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
-                      <span>Copied</span>
+                      <span>{t.pwaCopied}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Copy Link</span>
+                      <span>{t.pwaCopyLink}</span>
                     </>
                   )}
                 </button>
@@ -144,7 +144,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
                       : 'bg-[#E5B94C] text-[#1A110B] hover:bg-[#EEC662]'
                   }`}
                 >
-                  Close
+                  {t.close}
                 </button>
               </div>
             </div>

@@ -44,11 +44,11 @@ import {
   googleProvider,
   handleFirestoreError,
 } from '../firebase';
+import { useLanguage } from '../game/i18n';
 import { PLAYER_META, PlayerColor } from '../game/ludoEngine';
 import {
   PlayerCardData,
   fetchPlayerCardsBatch,
-  getGenderLabel,
 } from '../game/playerProfileService';
 import { soundFx } from '../game/soundFx';
 import { useRoomVoiceChat } from '../hooks/useRoomVoiceChat';
@@ -79,7 +79,6 @@ interface OnlineChatDrawerProps {
   playerName?: string;
 }
 
-const QUICK_CHATS = ['गुड लक!', 'बढ़िया चाल!', '6 आया!', 'आपकी बारी!', 'GG!'];
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{3,32}$/;
 
 function formatTime(ts: Timestamp | null): string {
@@ -106,6 +105,7 @@ export function OnlineChatDrawer({
   preferredRoomId = null,
   playerName,
 }: OnlineChatDrawerProps) {
+  const { t } = useLanguage();
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -218,7 +218,7 @@ export function OnlineChatDrawer({
           setRoomTitle(typeof data.title === 'string' ? data.title : roomId);
           setRoomReady(true);
         } else if (!cancelled) {
-          setRoomError('Room not found.');
+          setRoomError(t.chatErrRoomNotFound);
         }
       } catch (err) {
         if (!cancelled) {
@@ -230,7 +230,7 @@ export function OnlineChatDrawer({
     return () => {
       cancelled = true;
     };
-  }, [authReady, roomId, user]);
+  }, [authReady, isVerifiedAuth, roomId, t.chatErrRoomNotFound, user]);
 
   // Real-time chat message listener
   useEffect(() => {
@@ -372,7 +372,7 @@ export function OnlineChatDrawer({
 
     const code = joinCodeInput.trim().toUpperCase();
     if (!VALID_ID_REGEX.test(code)) {
-      setRoomError('Enter a valid room code (3-32 letters/numbers/-).');
+      setRoomError(t.chatErrInvalidCode);
       return;
     }
 
@@ -383,7 +383,7 @@ export function OnlineChatDrawer({
       const roomRef = doc(db, 'rooms', code);
       const roomSnap = await getDoc(roomRef);
       if (!roomSnap.exists()) {
-        setRoomError('Room code not found.');
+        setRoomError(t.chatErrRoomNotFound);
         setRoomBusy(false);
         return;
       }
@@ -428,7 +428,7 @@ export function OnlineChatDrawer({
       });
       setDraft('');
     } catch (err) {
-      setSendError('Message could not be sent.');
+      setSendError(t.chatErrSendMsg);
       handleFirestoreError(err, OperationType.CREATE, `rooms/${roomId}/messages`);
     } finally {
       setSending(false);
@@ -439,6 +439,7 @@ export function OnlineChatDrawer({
     if (!user || !isVerifiedAuth || !roomReady || sending) return;
     const gift = CHAT_GIFTS.find((g) => g.id === giftId);
     if (!gift) return;
+    const localizedGift = t.gifts[gift.id] || gift;
 
     setSending(true);
     setSendError(null);
@@ -449,7 +450,7 @@ export function OnlineChatDrawer({
         senderUid: user.uid,
         senderName: resolvedName,
         senderColor: activePlayerColor,
-        text: gift.caption,
+        text: localizedGift.caption,
         messageType: 'gift',
         giftId: gift.id,
         createdAt: serverTimestamp(),
@@ -457,7 +458,7 @@ export function OnlineChatDrawer({
       soundFx.playHomeGoal();
       setGiftTrayOpen(false);
     } catch (err) {
-      setSendError('Gift could not be sent.');
+      setSendError(t.chatErrSendGift);
       handleFirestoreError(err, OperationType.CREATE, `rooms/${roomId}/messages`);
     } finally {
       setSending(false);
@@ -506,14 +507,14 @@ export function OnlineChatDrawer({
             style={{ fontFamily: 'var(--font-display)' }}
             className="text-lg font-bold text-[#FAF4E6]"
           >
-            वॉइस और लाइव चैट
+            {t.chatDrawerTitle}
           </h2>
         </div>
 
         <button
           type="button"
           onClick={onClose}
-          aria-label="चैट बंद करें"
+          aria-label={t.close}
           className="flex h-10 w-10 items-center justify-center rounded-lg text-[#C5B193] hover:bg-white/10 hover:text-[#FAF4E6]"
         >
           <X className="h-4 w-4" />
@@ -523,7 +524,7 @@ export function OnlineChatDrawer({
       {/* Auth Gate */}
       {!authReady ? (
         <div className="flex flex-1 items-center justify-center p-6 text-xs text-[#C5B193]">
-          कनेक्ट हो रहा है...
+          {t.connecting}
         </div>
       ) : !user ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
@@ -531,9 +532,9 @@ export function OnlineChatDrawer({
             <PhoneCall className="h-6 w-6 text-[#E5B94C]" aria-hidden="true" />
           </div>
           <div className="space-y-1.5">
-            <h3 className="text-base font-bold text-[#FAF4E6]">दोस्तों के साथ चैट और वॉइस कॉल</h3>
+            <h3 className="text-base font-bold text-[#FAF4E6]">{t.chatSignInTitle}</h3>
             <p className="text-xs leading-relaxed text-[#CBB99C]">
-              Google से साइन-इन करें और रूम कोड बनाकर दोस्तों के साथ लाइव चैट, गिफ्ट व वॉइस चैट का मज़ा लें।
+              {t.chatSignInDesc}
             </p>
           </div>
           {authError && (
@@ -546,7 +547,7 @@ export function OnlineChatDrawer({
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#E5B94C] px-4 text-sm font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:opacity-60"
           >
             <LogIn className="h-4 w-4" aria-hidden="true" />
-            <span>{authBusy ? 'साइन-इन हो रहा है...' : 'Google से साइन-इन करें'}</span>
+            <span>{authBusy ? t.lobbySigningIn : t.lobbySignInBtn}</span>
           </button>
         </div>
       ) : (
@@ -555,7 +556,7 @@ export function OnlineChatDrawer({
           <div className="flex flex-col gap-2.5 border-b border-white/10 bg-[#221712] px-4 py-3">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="truncate font-semibold text-[#FAF4E6]">
-                {user.displayName || 'Player'}
+                {user.displayName || t.profileDefaultName}
               </span>
               <button
                 type="button"
@@ -563,7 +564,7 @@ export function OnlineChatDrawer({
                 className="flex items-center gap-1 text-[#C5B193] hover:text-[#FAF4E6]"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>साइन-आउट</span>
+                <span>{t.chatSignOut}</span>
               </button>
             </div>
 
@@ -590,7 +591,7 @@ export function OnlineChatDrawer({
                       onClick={() => setRoomId('lounge')}
                       className="h-8 rounded border border-white/15 px-2 text-[11px] text-[#C5B193] hover:text-[#FAF4E6]"
                     >
-                      लाउंज
+                      {t.chatLounge}
                     </button>
                   </>
                 )}
@@ -601,7 +602,7 @@ export function OnlineChatDrawer({
                   className="flex h-8 items-center gap-1 rounded bg-[#E5B94C] px-2.5 text-[11px] font-bold text-[#1A110B] hover:bg-[#EEC662] disabled:opacity-50"
                 >
                   <Plus className="h-3 w-3" aria-hidden="true" />
-                  <span>नया रूम</span>
+                  <span>{t.chatNewRoom}</span>
                 </button>
               </div>
             </div>
@@ -612,7 +613,7 @@ export function OnlineChatDrawer({
                 type="text"
                 value={joinCodeInput}
                 onChange={(e) => setJoinCodeInput(e.target.value)}
-                placeholder="रूम कोड डालें (जैसे LUDO-4A2B)"
+                placeholder={t.chatRoomPlaceholder}
                 maxLength={32}
                 aria-label="Room code"
                 className="h-9 min-w-0 flex-1 rounded-lg border border-white/15 bg-[#160F0B] px-2.5 text-base sm:text-xs text-[#FAF4E6] placeholder-[#8E7C62] focus:border-[#E5B94C] focus:outline-none"
@@ -622,7 +623,7 @@ export function OnlineChatDrawer({
                 disabled={roomBusy || !joinCodeInput.trim()}
                 className="h-9 rounded-lg border border-[#E5B94C]/35 bg-[#2B1D16] px-3 text-xs font-semibold text-[#F6D57A] hover:border-[#E5B94C] disabled:opacity-45"
               >
-                जुड़ें
+                {t.lobbyJoinBtn}
               </button>
             </form>
 
@@ -632,11 +633,11 @@ export function OnlineChatDrawer({
             <div className="flex flex-col gap-2 rounded-xl border border-[#E5B94C]/25 bg-[#18100C] px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#F6D57A]">वॉइस चैट</p>
+                  <p className="text-xs font-bold text-[#F6D57A]">{t.chatVoiceTitle}</p>
                   <p className="text-[11px] text-[#C5B193]">
                     {peers.length === 0
-                      ? 'अभी कोई वॉइस कॉल में नहीं है'
-                      : `${peers.length} खिलाड़ी वॉइस पर जुड़े हैं`}
+                      ? t.chatVoiceEmpty
+                      : t.chatVoiceCount(peers.length)}
                   </p>
                 </div>
 
@@ -648,7 +649,7 @@ export function OnlineChatDrawer({
                     className="flex h-9 items-center gap-1.5 rounded-lg bg-[#E5B94C] px-3 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{voiceBusy ? 'जुड़ रहा है...' : 'वॉइस जुड़ें'}</span>
+                    <span>{voiceBusy ? t.chatVoiceJoining : t.chatVoiceJoin}</span>
                   </button>
                 ) : (
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -667,7 +668,7 @@ export function OnlineChatDrawer({
                       ) : (
                         <Mic className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
-                      <span>{isMicMuted ? 'म्यूट है' : 'माइक ऑन'}</span>
+                      <span>{isMicMuted ? t.chatVoiceMuted : t.chatVoiceMicOn}</span>
                     </button>
                     <button
                       type="button"
@@ -676,7 +677,7 @@ export function OnlineChatDrawer({
                       className="flex h-9 items-center gap-1 rounded-lg border border-white/15 bg-[#2A1C16] px-2.5 text-xs font-semibold text-[#EADBC0] hover:border-[#F06A6A]/60 hover:text-[#F7B6B6] whitespace-nowrap"
                     >
                       <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>छोड़ें</span>
+                      <span>{t.chatVoiceLeave}</span>
                     </button>
                   </div>
                 )}
@@ -692,7 +693,7 @@ export function OnlineChatDrawer({
                         <Mic className="h-3 w-3 text-[#E5B94C]" aria-hidden="true" />
                       )}
                       <span className="truncate max-w-[110px]">
-                        {peer.uid === user.uid ? `${peer.displayName} (आप)` : peer.displayName}
+                        {peer.uid === user.uid ? t.chatYouTag(peer.displayName) : peer.displayName}
                       </span>
                     </span>
                   ))}
@@ -709,7 +710,7 @@ export function OnlineChatDrawer({
           <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
             {messages.length === 0 ? (
               <p className="py-8 text-center text-xs text-[#9D8A70]">
-                अभी कोई संदेश नहीं है। बातचीत शुरू करने के लिए नमस्ते लिखें!
+                {t.chatEmptyMessages}
               </p>
             ) : (
               messages.map((msg) => {
@@ -720,6 +721,8 @@ export function OnlineChatDrawer({
                     : '#E5B94C';
 
                 const isGift = msg.messageType === 'gift' && msg.giftId !== 'none';
+                const senderGender = senderCards[msg.senderUid]?.gender;
+                const genderText = senderGender ? t.genders[senderGender] : '';
 
                 return (
                   <div
@@ -741,9 +744,7 @@ export function OnlineChatDrawer({
                         />
                         <span className="truncate font-semibold text-[#EADBC0]">
                           {senderCards[msg.senderUid]?.displayName || msg.senderName}
-                          {getGenderLabel(senderCards[msg.senderUid]?.gender)
-                            ? ` (${getGenderLabel(senderCards[msg.senderUid]?.gender)})`
-                            : ''}
+                          {genderText ? ` (${genderText})` : ''}
                         </span>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-[#9D8A70]">
@@ -766,7 +767,7 @@ export function OnlineChatDrawer({
                         <GiftArtwork giftId={msg.giftId} className="h-9 w-9 shrink-0" />
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-[#F6D57A]">{msg.text}</p>
-                          <p className="text-[11px] text-[#CBB99C]">Royal Ludo Gift</p>
+                          <p className="text-[11px] text-[#CBB99C]">{t.chatGiftTag}</p>
                         </div>
                       </div>
                     ) : (
@@ -786,14 +787,14 @@ export function OnlineChatDrawer({
             <div className="border-t border-[#E5B94C]/25 bg-[#1B120E] px-4 py-3">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-semibold text-[#F6D57A]">
-                  गिफ्ट भेजें
+                  {t.chatSendGift}
                 </span>
                 <button
                   type="button"
                   onClick={() => setGiftTrayOpen(false)}
                   className="text-[11px] text-[#9D8A70] hover:text-[#FAF4E6]"
                 >
-                  बंद करें
+                  {t.close}
                 </button>
               </div>
               <div className="grid grid-cols-3 gap-2">
@@ -806,7 +807,7 @@ export function OnlineChatDrawer({
                     className="flex flex-col items-center gap-1 rounded-xl border border-[#E5B94C]/25 bg-[#251913] px-2 py-2 text-[11px] font-semibold text-[#FAF4E6] transition-colors hover:border-[#E5B94C] hover:bg-[#312119] disabled:opacity-50"
                   >
                     <GiftArtwork giftId={gift.id} className="h-8 w-8" />
-                    <span>{gift.label}</span>
+                    <span>{t.gifts[gift.id]?.label || gift.label}</span>
                   </button>
                 ))}
               </div>
@@ -816,7 +817,7 @@ export function OnlineChatDrawer({
           {/* Quick Chat Chips & Composer */}
           <div className="border-t border-white/10 bg-[#221712] px-4 py-3">
             <div className="mb-2 flex flex-wrap gap-1.5">
-              {QUICK_CHATS.map((phrase) => (
+              {t.quickChats.map((phrase) => (
                 <button
                   key={phrase}
                   type="button"
@@ -838,7 +839,7 @@ export function OnlineChatDrawer({
                 type="button"
                 disabled={!roomReady || sending}
                 onClick={() => setGiftTrayOpen((open) => !open)}
-                aria-label="Toggle gift tray"
+                aria-label={t.chatSendGift}
                 aria-expanded={giftTrayOpen}
                 className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-45 ${
                   giftTrayOpen
@@ -852,7 +853,7 @@ export function OnlineChatDrawer({
                 type="text"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="संदेश लिखें..."
+                placeholder={t.chatMsgPlaceholder}
                 maxLength={240}
                 disabled={!roomReady || sending}
                 aria-label="Chat message"

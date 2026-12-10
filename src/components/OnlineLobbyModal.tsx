@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
+import { TranslationPack, useLanguage } from '../game/i18n';
 import { PLAYER_META } from '../game/ludoEngine';
 import {
   OnlineMatchData,
@@ -29,7 +30,6 @@ import {
 import {
   PlayerCardData,
   fetchPlayerCardsBatch,
-  getGenderLabel,
 } from '../game/playerProfileService';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -47,16 +47,16 @@ interface OnlineLobbyModalProps {
   initialMode?: 'quick' | 'private';
 }
 
-function formatLobbyError(err: unknown, fallback: string): string {
+function formatLobbyError(err: unknown, fallback: string, t: TranslationPack): string {
   const raw = err instanceof Error ? err.message : String(err || '');
   if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
-    return `${fallback} (अनुमति नहीं मिली — कृपया दोबारा लॉगिन करें)।`;
+    return t.lobbyErrPermission(fallback);
   }
   if (raw.includes('Quota exceeded')) {
-    return 'दैनिक डेटाबेस सीमा पूरी हो गई है, कृपया कल फिर प्रयास करें।';
+    return t.lobbyErrQuota;
   }
   if (raw.includes('offline') || raw.includes('unavailable')) {
-    return 'इंटरनेट या सर्वर कनेक्शन कमजोर है, कृपया जांचकर दोबारा कोशिश करें।';
+    return t.lobbyErrOffline;
   }
   return fallback;
 }
@@ -74,6 +74,7 @@ export function OnlineLobbyModal({
   initialRoomCode = '',
   initialMode = 'quick',
 }: OnlineLobbyModalProps) {
+  const { t } = useLanguage();
   const [maxPlayers, setMaxPlayers] = useState<2 | 4>(4);
   const [joinCode, setJoinCode] = useState<string>(initialRoomCode);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -101,11 +102,11 @@ export function OnlineLobbyModal({
         setOpenTables(list);
       },
       (err) => {
-        setErrorMsg(formatLobbyError(err, 'लाइव मैच सूची लोड नहीं हो सकी।'));
+        setErrorMsg(formatLobbyError(err, t.lobbyErrLoadList, t));
       }
     );
     return unsub;
-  }, [authReady, isOpen, isWaitingMatch, user]);
+  }, [authReady, isOpen, isWaitingMatch, t, user]);
 
   useEffect(() => {
     if (!isOpen || !user) return;
@@ -141,7 +142,7 @@ export function OnlineLobbyModal({
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'साइन-इन रद्द या ब्लॉक हुआ।');
+      setErrorMsg(err instanceof Error ? err.message : t.authErrGeneric);
     } finally {
       setAuthBusy(false);
     }
@@ -150,7 +151,7 @@ export function OnlineLobbyModal({
   const handleQuickMatch = async () => {
     if (!user || busyAction) return;
     if (!isVerifiedAuth) {
-      setErrorMsg('ऑनलाइन खेलने के लिए सत्यापित Google या फ़ोन अकाउंट से लॉगिन करें।');
+      setErrorMsg(t.lobbyErrNeedVerified);
       return;
     }
     setBusyAction('quick');
@@ -163,7 +164,7 @@ export function OnlineLobbyModal({
       });
       onEnterMatch(matchId);
     } catch (err) {
-      setErrorMsg(formatLobbyError(err, 'मैच खोजने में समस्या आई, दोबारा कोशिश करें।'));
+      setErrorMsg(formatLobbyError(err, t.lobbyErrFindMatch, t));
     } finally {
       setBusyAction(null);
     }
@@ -172,7 +173,7 @@ export function OnlineLobbyModal({
   const handleCreatePrivate = async () => {
     if (!user || busyAction) return;
     if (!isVerifiedAuth) {
-      setErrorMsg('रूम बनाने के लिए सत्यापित Google या फ़ोन अकाउंट से लॉगिन करें।');
+      setErrorMsg(t.lobbyErrNeedVerified);
       return;
     }
     setBusyAction('create');
@@ -186,7 +187,7 @@ export function OnlineLobbyModal({
       });
       onEnterMatch(matchId);
     } catch (err) {
-      setErrorMsg(formatLobbyError(err, 'रूम बनाने में समस्या आई।'));
+      setErrorMsg(formatLobbyError(err, t.lobbyErrCreateRoom, t));
     } finally {
       setBusyAction(null);
     }
@@ -196,7 +197,7 @@ export function OnlineLobbyModal({
     e.preventDefault();
     if (!user || busyAction) return;
     if (!isVerifiedAuth) {
-      setErrorMsg('रूम से जुड़ने के लिए सत्यापित Google या फ़ोन अकाउंट से लॉगिन करें।');
+      setErrorMsg(t.lobbyErrNeedVerified);
       return;
     }
     setBusyAction('join');
@@ -214,7 +215,7 @@ export function OnlineLobbyModal({
         onEnterMatch(res.matchId);
       }
     } catch (err) {
-      setErrorMsg(formatLobbyError(err, 'रूम से जुड़ने में समस्या आई।'));
+      setErrorMsg(formatLobbyError(err, t.lobbyErrJoinRoom, t));
     } finally {
       setBusyAction(null);
     }
@@ -223,7 +224,7 @@ export function OnlineLobbyModal({
   const handleJoinOpenTable = async (matchId: string) => {
     if (!user || busyAction) return;
     if (!isVerifiedAuth) {
-      setErrorMsg('मैच से जुड़ने के लिए सत्यापित Google या फ़ोन अकाउंट से लॉगिन करें।');
+      setErrorMsg(t.lobbyErrNeedVerified);
       return;
     }
     setBusyAction(`table-${matchId}`);
@@ -240,7 +241,7 @@ export function OnlineLobbyModal({
         onEnterMatch(res.matchId);
       }
     } catch (err) {
-      setErrorMsg(formatLobbyError(err, 'मैच से जुड़ने में समस्या आई।'));
+      setErrorMsg(formatLobbyError(err, t.lobbyErrJoinRoom, t));
     } finally {
       setBusyAction(null);
     }
@@ -265,8 +266,8 @@ export function OnlineLobbyModal({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: 'रॉयल लूडो – ऑनलाइन रूम',
-          text: `मेरे साथ ऑनलाइन लूडो खेलो! रूम कोड: ${activeMatch.matchId}`,
+          title: t.shareTitle,
+          text: `${t.shareText} (${activeMatch.matchId})`,
           url,
         });
         return;
@@ -284,7 +285,7 @@ export function OnlineLobbyModal({
     try {
       await hostStartMatchWithBots({ match: activeMatch });
     } catch (err) {
-      setErrorMsg(formatLobbyError(err, 'गेम शुरू करने में समस्या आई।'));
+      setErrorMsg(formatLobbyError(err, t.lobbyErrStartGame, t));
     } finally {
       setBusyAction(null);
     }
@@ -325,17 +326,17 @@ export function OnlineLobbyModal({
               className="text-lg font-bold text-[#FAF4E6]"
             >
               {isWaitingMatch
-                ? 'ऑनलाइन वेटिंग रूम'
+                ? t.lobbyTitleWaiting
                 : initialMode === 'private'
-                ? 'दोस्तों के साथ प्राइवेट रूम'
-                : 'ऑनलाइन मैचिंग'}
+                ? t.lobbyTitlePrivate
+                : t.lobbyTitleQuick}
             </h2>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="बंद करें"
+            aria-label={t.close}
             className="flex h-10 w-10 items-center justify-center rounded-lg text-[#C5B193] hover:bg-white/10 hover:text-[#FAF4E6]"
           >
             <X className="h-4 w-4" />
@@ -344,17 +345,17 @@ export function OnlineLobbyModal({
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {!authReady ? (
-            <p className="py-10 text-center text-xs text-[#C5B193]">कनेक्ट हो रहा है...</p>
+            <p className="py-10 text-center text-xs text-[#C5B193]">{t.connecting}</p>
           ) : !user ? (
             <div className="flex flex-col items-center gap-3.5 py-6 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#E5B94C]/35 bg-[#2B1D16]">
                 <Users className="h-6 w-6 text-[#E5B94C]" aria-hidden="true" />
               </div>
               <h3 className="text-base font-bold text-[#FAF4E6]">
-                ऑनलाइन खेलने के लिए साइन-इन करें
+                {t.lobbySignInTitle}
               </h3>
               <p className="text-xs leading-relaxed text-[#CBB99C]">
-                Google से साइन-इन करें और प्राइवेट रूम कोड बनाकर दोस्तों के साथ या मैचिंग से दूसरे खिलाड़ियों के साथ लाइव लूडो खेलें।
+                {t.lobbySignInDesc}
               </p>
               {errorMsg && <p className="text-xs text-[#F06A6A]">{errorMsg}</p>}
               <button
@@ -364,7 +365,7 @@ export function OnlineLobbyModal({
                 className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#E5B94C] px-4 text-sm font-bold text-[#1A110B] hover:bg-[#EEC662] disabled:opacity-60"
               >
                 <LogIn className="h-4 w-4" aria-hidden="true" />
-                <span>{authBusy ? 'साइन-इन हो रहा है...' : 'Google से साइन-इन करें'}</span>
+                <span>{authBusy ? t.lobbySigningIn : t.lobbySignInBtn}</span>
               </button>
             </div>
           ) : isWaitingMatch && activeMatch ? (
@@ -372,13 +373,13 @@ export function OnlineLobbyModal({
             <div className="space-y-4">
               <div className="rounded-xl border border-[#E5B94C]/35 bg-[#18100C] p-3.5 text-center">
                 <p className="text-[11px] font-medium text-[#C5B193]">
-                  {activeMatch.isPublic ? 'पब्लिक मैचिंग रूम' : 'प्राइवेट रूम कोड'}
+                  {activeMatch.isPublic ? t.lobbyPublicRoomTag : t.lobbyPrivateRoomTag}
                 </p>
                 <p className="mt-1 font-mono text-2xl font-bold tracking-wider text-[#F6D57A]">
                   {activeMatch.matchId}
                 </p>
                 <p className="mt-1 text-xs text-[#D5C3A5]">
-                  {activeMatch.playerUids.length}/{activeMatch.maxPlayers} खिलाड़ी जुड़े हैं · पूरे होते ही मैच शुरू होगा
+                  {t.lobbyWaitingCount(activeMatch.playerUids.length, activeMatch.maxPlayers)}
                 </p>
 
                 <div className="mt-3 grid grid-cols-2 gap-2">
@@ -390,12 +391,12 @@ export function OnlineLobbyModal({
                     {copiedType === 'code' ? (
                       <>
                         <Check className="h-3.5 w-3.5 text-[#E5B94C]" />
-                        <span>कोड कॉपी हुआ</span>
+                        <span>{t.lobbyCodeCopied}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="h-3.5 w-3.5 text-[#E5B94C]" />
-                        <span>कोड कॉपी करें</span>
+                        <span>{t.lobbyCopyCode}</span>
                       </>
                     )}
                   </button>
@@ -405,20 +406,20 @@ export function OnlineLobbyModal({
                     className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#E5B94C] px-2 text-xs font-bold text-[#1A110B] hover:bg-[#EEC662]"
                   >
                     <Share2 className="h-3.5 w-3.5" />
-                    <span>{copiedType === 'link' ? 'लिंक कॉपी हुआ' : 'दोस्त को भेजें'}</span>
+                    <span>{copiedType === 'link' ? t.lobbyLinkCopied : t.lobbySendFriend}</span>
                   </button>
                 </div>
               </div>
 
               {/* Seat Roster */}
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-[#C5B193]">जुड़े खिलाड़ी</p>
+                <p className="text-xs font-semibold text-[#C5B193]">{t.lobbyJoinedPlayers}</p>
                 {activeMatch.seatOrder.map((color) => {
                   const seat = activeMatch.seats[color];
                   const meta = PLAYER_META[color];
                   const filled = Boolean(seat?.active && seat?.uid);
                   const card = filled ? cardsByUid[seat.uid] : null;
-                  const genderText = getGenderLabel(card?.gender);
+                  const genderText = card?.gender ? t.genders[card.gender] : '';
                   return (
                     <div
                       key={color}
@@ -439,7 +440,7 @@ export function OnlineLobbyModal({
                         )}
                         <div className="min-w-0">
                           <span className="block truncate font-semibold">
-                            {filled ? seat.name : 'नए खिलाड़ी की प्रतीक्षा...'}
+                            {filled ? seat.name : t.lobbyWaitingPlayer}
                           </span>
                           {genderText && (
                             <span className="block text-[10px] text-[#C5B193]">{genderText}</span>
@@ -448,10 +449,10 @@ export function OnlineLobbyModal({
                       </div>
                       <span className="font-mono text-[11px] shrink-0">
                         {seat?.uid === activeMatch.hostUid
-                          ? 'होस्ट'
+                          ? t.lobbyRoleHost
                           : filled
-                          ? 'तैयार'
-                          : 'खाली'}
+                          ? t.lobbyRoleReady
+                          : t.lobbyRoleEmpty}
                       </span>
                     </div>
                   );
@@ -476,10 +477,10 @@ export function OnlineLobbyModal({
                     )}
                     <span>
                       {busyAction === 'start-bots'
-                        ? 'शुरू हो रहा है...'
+                        ? t.lobbyStarting
                         : activeMatch.playerUids.length < activeMatch.maxPlayers
-                        ? 'बचे स्लॉट बॉट से भरकर शुरू करें'
-                        : 'गेम शुरू करें'}
+                        ? t.lobbyStartWithBots
+                        : t.lobbyStartNow}
                     </span>
                   </button>
                 )}
@@ -491,7 +492,7 @@ export function OnlineLobbyModal({
                     className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#E5B94C]/35 bg-[#2A1D16] px-3 text-xs font-semibold text-[#F6D57A] hover:border-[#E5B94C]"
                   >
                     <MessageSquare className="h-4 w-4" aria-hidden="true" />
-                    <span>चैट / वॉइस</span>
+                    <span>{t.lobbyChatVoice}</span>
                   </button>
                   <button
                     type="button"
@@ -499,7 +500,7 @@ export function OnlineLobbyModal({
                     onClick={() => void handleLeaveLobby()}
                     className="flex min-h-[44px] items-center justify-center rounded-xl border border-white/15 bg-[#1B120E] px-3 text-xs font-semibold text-[#EADBC0] hover:border-[#F06A6A]/50 hover:text-[#F7B6B6] disabled:opacity-55"
                   >
-                    रूम छोड़ें
+                    {t.lobbyLeaveRoom}
                   </button>
                 </div>
               </div>
@@ -509,7 +510,7 @@ export function OnlineLobbyModal({
             <div className="space-y-4">
               {/* Player Count Selector */}
               <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#18100C] p-2">
-                <span className="pl-2 text-xs font-semibold text-[#D5C3A5]">खिलाड़ी चुनें</span>
+                <span className="pl-2 text-xs font-semibold text-[#D5C3A5]">{t.lobbySelectPlayers}</span>
                 <div className="flex items-center gap-1.5">
                   {([2, 4] as const).map((count) => (
                     <button
@@ -522,7 +523,7 @@ export function OnlineLobbyModal({
                           : 'bg-[#251913] text-[#C5B193] hover:text-[#FAF4E6]'
                       }`}
                     >
-                      {count} खिलाड़ी
+                      {t.lobbyPlayerCountOption(count)}
                     </button>
                   ))}
                 </div>
@@ -538,7 +539,7 @@ export function OnlineLobbyModal({
                 >
                   <Search className="h-4 w-4" aria-hidden="true" />
                   <span>
-                    {busyAction === 'quick' ? 'खोज रहा है...' : 'तुरंत मैच खोजें'}
+                    {busyAction === 'quick' ? t.lobbySearching : t.lobbyQuickMatchBtn}
                   </span>
                 </button>
 
@@ -550,7 +551,7 @@ export function OnlineLobbyModal({
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>
-                    {busyAction === 'create' ? 'बन रहा है...' : 'प्राइवेट रूम बनाएं'}
+                    {busyAction === 'create' ? t.lobbyCreating : t.lobbyCreatePrivateBtn}
                   </span>
                 </button>
               </div>
@@ -565,7 +566,7 @@ export function OnlineLobbyModal({
                   className="flex items-center gap-1.5 text-xs font-semibold text-[#C5B193]"
                 >
                   <Hash className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
-                  <span>दोस्त के रूम कोड से जुड़ें</span>
+                  <span>{t.lobbyJoinByCodeLabel}</span>
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -573,7 +574,7 @@ export function OnlineLobbyModal({
                     type="text"
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                    placeholder="जैसे LUDO-4A2B"
+                    placeholder={t.lobbyJoinCodePlaceholder}
                     maxLength={32}
                     className="h-11 min-w-0 flex-1 rounded-lg border border-white/15 bg-[#120C09] px-3 font-mono text-base sm:text-sm text-[#FAF4E6] placeholder-[#8E7C62] focus:border-[#E5B94C] focus:outline-none"
                   />
@@ -582,7 +583,7 @@ export function OnlineLobbyModal({
                     disabled={Boolean(busyAction) || !joinCode.trim()}
                     className="h-11 rounded-lg bg-[#E5B94C] px-4 text-xs font-bold text-[#1A110B] hover:bg-[#EEC662] disabled:opacity-45 whitespace-nowrap"
                   >
-                    जुड़ें
+                    {t.lobbyJoinBtn}
                   </button>
                 </div>
               </form>
@@ -592,13 +593,13 @@ export function OnlineLobbyModal({
               {/* 4. Open Public Waiting Matches */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs text-[#C5B193]">
-                  <span>खुले ऑनलाइन मैच (लाइव)</span>
+                  <span>{t.lobbyOpenMatchesTitle}</span>
                   <span className="font-mono">{openTables.length}</span>
                 </div>
 
                 {openTables.length === 0 ? (
                   <p className="rounded-xl border border-white/5 bg-[#18100C]/60 py-4 text-center text-xs text-[#8E7C62]">
-                    अभी कोई खुला पब्लिक मैच प्रतीक्षा में नहीं है — ऊपर से &ldquo;तुरंत मैच खोजें&rdquo; दबाएं!
+                    {t.lobbyNoOpenMatches}
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -614,10 +615,10 @@ export function OnlineLobbyModal({
                             <PlayerAvatar card={hostCard} size="sm" />
                             <div className="min-w-0">
                               <p className="truncate text-xs font-bold text-[#FAF4E6]">
-                                {hostSeat?.name || 'Player'} का मैच
+                                {t.lobbyHostMatchTitle(hostSeat?.name || 'Player')}
                               </p>
                               <p className="text-[11px] text-[#C5B193]">
-                                {m.playerUids.length}/{m.maxPlayers} खिलाड़ी · {m.matchId}
+                                {t.lobbyTableMeta(m.playerUids.length, m.maxPlayers, m.matchId)}
                               </p>
                             </div>
                           </div>
@@ -627,7 +628,7 @@ export function OnlineLobbyModal({
                             onClick={() => void handleJoinOpenTable(m.matchId)}
                             className="h-9 rounded-lg bg-[#E5B94C] px-3 text-xs font-bold text-[#1A110B] hover:bg-[#EEC662] disabled:opacity-50 whitespace-nowrap shrink-0"
                           >
-                            जुड़ें
+                            {t.lobbyJoinBtn}
                           </button>
                         </div>
                       );

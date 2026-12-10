@@ -5,6 +5,7 @@ import {
   Globe,
   Home,
   Info,
+  Languages,
   MessageSquare,
   Mic,
   Music,
@@ -16,6 +17,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { useLanguage } from '../game/i18n';
 import {
   PLAYER_META,
   PLAYER_ORDER,
@@ -24,7 +26,7 @@ import {
   SeatType,
   createInitialTokens,
 } from '../game/ludoEngine';
-import { PlayerCardData, getGenderLabel } from '../game/playerProfileService';
+import { PlayerCardData } from '../game/playerProfileService';
 import { LegalInfoModal } from './LegalInfoModal';
 import { LudoBoard } from './LudoBoard';
 import { OfflineIndicator } from './OfflineIndicator';
@@ -37,6 +39,7 @@ interface TitleScreenProps {
   onStartGame: (overrideSeats?: SeatConfig[]) => void;
   onOpenOnlineLobby: (mode?: 'quick' | 'private') => void;
   onOpenProfile: () => void;
+  onOpenLanguage: () => void;
   playerProfile: PlayerCardData | null;
   isSignedIn: boolean;
   muted: boolean;
@@ -50,38 +53,29 @@ interface TitleScreenProps {
 }
 
 const COMPUTER_PRESETS: {
-  id: string;
-  label: string;
-  sub: string;
+  id: '1v1' | '1v3';
   config: Record<PlayerColor, SeatType>;
 }[] = [
   {
     id: '1v1',
-    label: '1 बनाम 1 बॉट',
-    sub: 'तेज़ मुकाबला · 2 खिलाड़ी',
     config: { red: 'human', green: 'off', yellow: 'bot', blue: 'off' },
   },
   {
     id: '1v3',
-    label: '1 बनाम 3 बॉट',
-    sub: 'क्लासिक 4 खिलाड़ी बोर्ड',
     config: { red: 'human', green: 'bot', yellow: 'bot', blue: 'bot' },
   },
 ];
 
 const PASS_PLAY_PRESETS: {
-  id: string;
-  label: string;
+  id: '2p' | '4p';
   config: Record<PlayerColor, SeatType>;
 }[] = [
   {
     id: '2p',
-    label: '2 दोस्त (आमने-सामने)',
     config: { red: 'human', green: 'off', yellow: 'human', blue: 'off' },
   },
   {
     id: '4p',
-    label: '4 दोस्त (पूरा बोर्ड)',
     config: { red: 'human', green: 'human', yellow: 'human', blue: 'human' },
   },
 ];
@@ -92,6 +86,7 @@ export function TitleScreen({
   onStartGame,
   onOpenOnlineLobby,
   onOpenProfile,
+  onOpenLanguage,
   playerProfile,
   isSignedIn,
   muted,
@@ -103,6 +98,7 @@ export function TitleScreen({
   voiceActive = false,
   voicePeerCount = 0,
 }: TitleScreenProps) {
+  const { t, activeOption } = useLanguage();
   const [previewTokens] = useState(() => createInitialTokens(PLAYER_ORDER));
   const [activeSheet, setActiveSheet] = useState<'computer' | 'passplay' | null>(null);
   const [legalTab, setLegalTab] = useState<'about' | 'privacy' | 'terms' | null>(null);
@@ -113,8 +109,8 @@ export function TitleScreen({
   const handleShareGame = async () => {
     const shareUrl = window.location.origin + window.location.pathname;
     const shareData = {
-      title: 'रॉयल लूडो – Royal Ludo',
-      text: 'आओ मेरे साथ रॉयल लूडो खेलो — ऑनलाइन रूम, मैचिंग और वॉइस चैट के साथ!',
+      title: t.shareTitle,
+      text: t.shareText,
       url: shareUrl,
     };
     try {
@@ -228,38 +224,49 @@ export function TitleScreen({
       />
 
       {/* Top Royal Arcade Header Bar */}
-      <header className="relative z-20 mx-auto flex h-13 w-full max-w-[1320px] shrink-0 items-center justify-between gap-2 px-3 pt-1.5 sm:h-15 sm:px-6">
+      <header className="relative z-20 mx-auto flex h-13 w-full max-w-[1320px] shrink-0 items-center justify-between gap-1.5 px-3 pt-1.5 sm:h-15 sm:gap-2 sm:px-6">
         {/* Left: Player Avatar & Profile / Login */}
         <button
           type="button"
           onClick={onOpenProfile}
-          aria-label={isSignedIn ? 'अपनी प्रोफाइल देखें या बदलें' : 'Google या फ़ोन से लॉगिन करें'}
-          className="flex h-10 min-w-0 items-center gap-2 rounded-xl border-2 border-[#F5C542]/80 bg-[#0A3075]/95 px-2 py-1 text-left shadow-[0_3px_10px_rgba(0,0,0,0.35)] transition-transform active:scale-[0.98] shrink"
+          aria-label={isSignedIn ? t.profileAriaSignedIn : t.profileAriaSignedOut}
+          className="flex h-9 min-w-0 items-center gap-1.5 rounded-xl border-2 border-[#F5C542]/80 bg-[#0A3075]/95 px-2 py-1 text-left shadow-[0_3px_10px_rgba(0,0,0,0.35)] transition-transform active:scale-[0.98] shrink sm:h-10 sm:gap-2"
         >
           <PlayerAvatar card={playerProfile} size="xs" borderColor="#F5C542" />
           <div className="min-w-0 leading-tight">
-            <span className="block max-w-[96px] truncate text-xs font-extrabold text-white sm:max-w-[140px]">
-              {playerProfile?.displayName || (isSignedIn ? 'मेरी प्रोफाइल' : 'लॉगिन करें')}
+            <span className="block max-w-[82px] truncate text-xs font-extrabold text-white sm:max-w-[140px]">
+              {playerProfile?.displayName || (isSignedIn ? t.profile : t.login)}
             </span>
-            <span className="block text-[10px] font-semibold text-[#FFE074]">
+            <span className="block truncate text-[10px] font-semibold text-[#FFE074]">
               {playerProfile
-                ? getGenderLabel(playerProfile.gender) || 'प्रोफाइल सेट'
+                ? (playerProfile.gender ? t.genders[playerProfile.gender] : '') || t.profileSet
                 : isSignedIn
-                ? 'नाम व फोटो लगाएं'
-                : 'ऑनलाइन के लिए टैप'}
+                ? t.addNamePhoto
+                : t.tapForOnline}
             </span>
           </div>
         </button>
 
-        {/* Right: Audio, Music, Voice Chat & Install Controls */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        {/* Right: Language, Install, Music, Sound & Voice Chat Controls */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <button
+            type="button"
+            onClick={onOpenLanguage}
+            aria-label={t.chooseLanguageTitle}
+            title={t.chooseLanguageTitle}
+            className="flex h-9 items-center gap-1 rounded-xl border-2 border-[#F5C542]/75 bg-[#0A3075]/95 px-2 text-xs font-extrabold text-[#FFE074] transition-colors hover:border-[#FFE074] sm:h-10 sm:px-2.5 whitespace-nowrap shrink-0"
+          >
+            <Languages className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{activeOption.shortCode}</span>
+          </button>
+
           <PWAInstallButton compact />
 
           <button
             type="button"
             onClick={onToggleMusic}
-            aria-label={musicEnabled ? 'संगीत बंद करें' : 'संगीत चालू करें'}
-            className={`flex h-10 w-10 items-center justify-center rounded-xl border-2 transition-colors ${
+            aria-label={musicEnabled ? t.musicOnAria : t.musicOffAria}
+            className={`flex h-9 w-9 items-center justify-center rounded-xl border-2 transition-colors sm:h-10 sm:w-10 ${
               musicEnabled
                 ? 'border-[#F5C542]/75 bg-[#0A3075]/95 text-[#FFE074]'
                 : 'border-white/25 bg-[#072152]/90 text-white/55'
@@ -271,8 +278,8 @@ export function TitleScreen({
           <button
             type="button"
             onClick={onToggleMute}
-            aria-label={muted ? 'आवाज़ चालू करें' : 'आवाज़ बंद करें'}
-            className={`flex h-10 w-10 items-center justify-center rounded-xl border-2 transition-colors ${
+            aria-label={muted ? t.soundOffAria : t.soundOnAria}
+            className={`flex h-9 w-9 items-center justify-center rounded-xl border-2 transition-colors sm:h-10 sm:w-10 ${
               !muted
                 ? 'border-[#F5C542]/75 bg-[#0A3075]/95 text-[#FFE074]'
                 : 'border-white/25 bg-[#072152]/90 text-white/55'
@@ -288,8 +295,8 @@ export function TitleScreen({
           <button
             type="button"
             onClick={onOpenChat}
-            aria-label="वॉइस और लाइव चैट खोलें"
-            className={`flex h-10 items-center gap-1.5 rounded-xl border-2 px-2.5 text-xs font-bold shadow-[0_3px_10px_rgba(0,0,0,0.3)] transition-colors whitespace-nowrap shrink-0 ${
+            aria-label={t.openChatAria}
+            className={`flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border-2 text-xs font-bold shadow-[0_3px_10px_rgba(0,0,0,0.3)] transition-colors whitespace-nowrap shrink-0 sm:h-10 sm:w-auto sm:px-2.5 ${
               voiceActive
                 ? 'border-[#FFE074] bg-[#1D7A4A] text-white'
                 : 'border-[#F5C542]/75 bg-[#0A3075]/95 text-[#FFE074]'
@@ -300,12 +307,12 @@ export function TitleScreen({
             ) : (
               <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
             )}
-            <span className="hidden xs:inline sm:inline">
+            <span className="hidden sm:inline">
               {voiceActive
-                ? `वॉइस (${voicePeerCount})`
+                ? t.voiceLiveLabel(voicePeerCount)
                 : unreadChatCount > 0
-                ? `चैट (${unreadChatCount})`
-                : 'चैट'}
+                ? `${t.chatLabel} (${unreadChatCount})`
+                : t.chatLabel}
             </span>
           </button>
         </div>
@@ -452,7 +459,7 @@ export function TitleScreen({
               </g>
             </svg>
 
-            <h1 className="sr-only">रॉयल लूडो (Royal Ludo)</h1>
+            <h1 className="sr-only">{t.appName}</h1>
           </div>
 
           {/* Smiling Namaste Hostess Welcome Card */}
@@ -460,19 +467,17 @@ export function TitleScreen({
             <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border-2 border-[#FFE074] bg-[#0B3B8C] sm:h-16 sm:w-16">
               <img
                 src="/src/assets/images/royal_blue_namaste_hostess_1796889131211.jpg"
-                alt="मुस्कुराती हुई महिला नमस्ते करके रॉयल लूडो में आपका स्वागत कर रही हैं"
+                alt={t.hostessAlt}
                 referrerPolicy="no-referrer"
                 className="h-full w-full object-cover object-top"
               />
             </div>
             <div className="min-w-0 flex-1 text-left">
               <p className="truncate text-xs font-extrabold text-[#FFE27A] sm:text-sm">
-                नमस्ते! रॉयल लूडो में आपका स्वागत है
+                {t.welcomeTitle}
               </p>
               <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[#E0EEFF]">
-                {isSignedIn
-                  ? 'ऑनलाइन खेलें, दोस्तों को रूम कोड भेजें और वॉइस चैट का मज़ा लें!'
-                  : 'नीचे से अपना पसंदीदा गेम चुनें या प्रोफ़ाइल के लिए लॉगिन करें!'}
+                {isSignedIn ? t.welcomeSignedIn : t.welcomeSignedOut}
               </p>
             </div>
           </div>
@@ -498,10 +503,10 @@ export function TitleScreen({
               </svg>
               <div className="leading-tight">
                 <span className="block text-sm font-black tracking-wide text-white drop-shadow sm:text-base">
-                  PLAY ONLINE
+                  {t.modeOnlineTitle}
                 </span>
                 <span className="block text-[10px] font-bold text-[#FFE074]">
-                  ऑनलाइन मैचिंग
+                  {t.modeOnlineSub}
                 </span>
               </div>
             </button>
@@ -541,10 +546,10 @@ export function TitleScreen({
               </svg>
               <div className="leading-tight">
                 <span className="block text-[13px] font-black tracking-wide text-white drop-shadow sm:text-sm">
-                  PLAY WITH FRIENDS
+                  {t.modeFriendsTitle}
                 </span>
                 <span className="block text-[10px] font-bold text-[#FFE074]">
-                  प्राइवेट रूम कोड
+                  {t.modeFriendsSub}
                 </span>
               </div>
             </button>
@@ -565,10 +570,10 @@ export function TitleScreen({
               </svg>
               <div className="leading-tight">
                 <span className="block text-sm font-black tracking-wide text-white drop-shadow sm:text-base">
-                  COMPUTER
+                  {t.modeComputerTitle}
                 </span>
                 <span className="block text-[10px] font-bold text-[#FFE074]">
-                  ऑफ़लाइन बॉट मैच
+                  {t.modeComputerSub}
                 </span>
               </div>
             </button>
@@ -591,16 +596,16 @@ export function TitleScreen({
               </svg>
               <div className="leading-tight">
                 <span className="block text-sm font-black tracking-wide text-white drop-shadow sm:text-base">
-                  PASS N PLAY
+                  {t.modePassPlayTitle}
                 </span>
                 <span className="block text-[10px] font-bold text-[#FFE074]">
-                  एक फ़ोन पर 2–4 दोस्त
+                  {t.modePassPlaySub}
                 </span>
               </div>
             </button>
           </div>
 
-          {/* Compact Secondary Action Strip (Share, Voice Chat, Quick Play) */}
+          {/* Compact Secondary Action Strip (Share, Voice Chat, Rules) */}
           <div className="flex w-full items-center justify-center gap-2 sm:gap-3">
             <button
               type="button"
@@ -608,7 +613,7 @@ export function TitleScreen({
               className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border-2 border-[#F5C542]/70 bg-[#0A3178]/90 px-2.5 text-xs font-bold text-[#FFE074] shadow transition-transform active:scale-[0.98] whitespace-nowrap"
             >
               <Mic className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{voiceActive ? `वॉइस लाइव (${voicePeerCount})` : 'वॉइस चैट'}</span>
+              <span>{voiceActive ? t.voiceLiveLabel(voicePeerCount) : t.voiceChatBtn}</span>
             </button>
 
             <button
@@ -619,12 +624,12 @@ export function TitleScreen({
               {shareCopied ? (
                 <>
                   <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>लिंक कॉपी!</span>
+                  <span>{t.linkCopied}</span>
                 </>
               ) : (
                 <>
                   <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>दोस्त बुलाएं</span>
+                  <span>{t.inviteFriendsBtn}</span>
                 </>
               )}
             </button>
@@ -635,7 +640,7 @@ export function TitleScreen({
               className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border-2 border-[#F5C542]/70 bg-[#0A3178]/90 px-2.5 text-xs font-bold text-[#FFE074] shadow transition-transform active:scale-[0.98] whitespace-nowrap"
             >
               <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>नियम / मदद</span>
+              <span>{t.rulesHelpBtn}</span>
             </button>
           </div>
         </div>
@@ -658,7 +663,7 @@ export function TitleScreen({
 
       {/* Bottom Royal Blue Arcade Navigation Bar */}
       <nav
-        aria-label="मुख्य नेविगेशन"
+        aria-label={t.navMainAria}
         className="relative z-20 mx-auto grid h-[58px] w-full max-w-[680px] shrink-0 grid-cols-5 items-end border-t-2 border-[#60A5FA]/40 bg-gradient-to-b from-[#134BA8] to-[#08255E] px-1 pb-1 shadow-[0_-6px_20px_rgba(0,0,0,0.35)] lg:rounded-t-2xl lg:border-x-2"
       >
         <button
@@ -667,7 +672,7 @@ export function TitleScreen({
           className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold text-[#DBEAFE] transition-colors hover:text-[#FFE074]"
         >
           <User className="h-4.5 w-4.5 text-[#FFE074]" aria-hidden="true" />
-          <span className="truncate">प्रोफ़ाइल</span>
+          <span className="truncate">{t.navProfile}</span>
         </button>
 
         <button
@@ -676,7 +681,7 @@ export function TitleScreen({
           className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold text-[#DBEAFE] transition-colors hover:text-[#FFE074]"
         >
           <Users className="h-4.5 w-4.5 text-[#FFE074]" aria-hidden="true" />
-          <span className="truncate">दोस्त रूम</span>
+          <span className="truncate">{t.navFriendsRoom}</span>
         </button>
 
         <button
@@ -685,7 +690,7 @@ export function TitleScreen({
           className="relative -top-2 flex h-14 flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-[#FFE074] bg-gradient-to-b from-[#2E82F5] to-[#134BA8] text-[10px] font-black text-white shadow-[0_4px_12px_rgba(0,0,0,0.4)]"
         >
           <Home className="h-5 w-5 text-[#FFE074]" aria-hidden="true" />
-          <span>होम</span>
+          <span>{t.navHome}</span>
         </button>
 
         <button
@@ -694,16 +699,16 @@ export function TitleScreen({
           className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold text-[#DBEAFE] transition-colors hover:text-[#FFE074]"
         >
           <Globe className="h-4.5 w-4.5 text-[#FFE074]" aria-hidden="true" />
-          <span className="truncate">ऑनलाइन</span>
+          <span className="truncate">{t.navOnline}</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setLegalTab('terms')}
+          onClick={onOpenLanguage}
           className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold text-[#DBEAFE] transition-colors hover:text-[#FFE074]"
         >
-          <Info className="h-4.5 w-4.5 text-[#FFE074]" aria-hidden="true" />
-          <span className="truncate">नियम</span>
+          <Languages className="h-4.5 w-4.5 text-[#FFE074]" aria-hidden="true" />
+          <span className="truncate">{t.changeLanguage}</span>
         </button>
       </nav>
 
@@ -720,13 +725,13 @@ export function TitleScreen({
               <div className="flex items-center gap-2">
                 <Bot className="h-5 w-5 text-[#FFE074]" aria-hidden="true" />
                 <h2 id="computer-sheet-title" className="text-lg font-black text-white">
-                  कंप्यूटर (बॉट) के साथ खेलें
+                  {t.computerSheetTitle}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveSheet(null)}
-                aria-label="बंद करें"
+                aria-label={t.close}
                 className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
               >
                 <X className="h-4 w-4" />
@@ -734,23 +739,27 @@ export function TitleScreen({
             </div>
 
             <div className="mt-4 space-y-2.5">
-              {COMPUTER_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => applyPresetAndStart(preset.config)}
-                  className="flex min-h-[60px] w-full items-center justify-between rounded-2xl border-2 border-[#F5C542] bg-gradient-to-r from-[#1A5BC2] to-[#0E3A8A] px-4 py-3 text-left shadow transition-transform active:scale-[0.98]"
-                >
-                  <div>
-                    <span className="block text-sm font-black text-white">{preset.label}</span>
-                    <span className="block text-xs text-[#BFDBFE]">{preset.sub}</span>
-                  </div>
-                  <span className="flex h-9 items-center gap-1 rounded-xl bg-[#F5C542] px-3 text-xs font-black text-[#1A1205]">
-                    <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                    खेलें
-                  </span>
-                </button>
-              ))}
+              {COMPUTER_PRESETS.map((preset) => {
+                const title = preset.id === '1v1' ? t.bot1v1Title : t.bot1v3Title;
+                const sub = preset.id === '1v1' ? t.bot1v1Sub : t.bot1v3Sub;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyPresetAndStart(preset.config)}
+                    className="flex min-h-[60px] w-full items-center justify-between rounded-2xl border-2 border-[#F5C542] bg-gradient-to-r from-[#1A5BC2] to-[#0E3A8A] px-4 py-3 text-left shadow transition-transform active:scale-[0.98]"
+                  >
+                    <div>
+                      <span className="block text-sm font-black text-white">{title}</span>
+                      <span className="block text-xs text-[#BFDBFE]">{sub}</span>
+                    </div>
+                    <span className="flex h-9 items-center gap-1 rounded-xl bg-[#F5C542] px-3 text-xs font-black text-[#1A1205]">
+                      <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                      {t.playBtn}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -769,13 +778,13 @@ export function TitleScreen({
               <div className="flex items-center gap-2">
                 <Users className="h-5 w-5 text-[#FFE074]" aria-hidden="true" />
                 <h2 id="passplay-sheet-title" className="text-lg font-black text-white">
-                  Pass &amp; Play (लोकल खिलाड़ी)
+                  {t.passPlaySheetTitle}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveSheet(null)}
-                aria-label="बंद करें"
+                aria-label={t.close}
                 className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
               >
                 <X className="h-4 w-4" />
@@ -786,6 +795,7 @@ export function TitleScreen({
               <div className="grid grid-cols-2 gap-2">
                 {PASS_PLAY_PRESETS.map((preset) => {
                   const selected = matchesPreset(preset.config);
+                  const label = preset.id === '2p' ? t.pp2p : t.pp4p;
                   return (
                     <button
                       key={preset.id}
@@ -797,7 +807,7 @@ export function TitleScreen({
                           : 'border-white/20 bg-[#08245A] text-white hover:border-[#F5C542]/70'
                       }`}
                     >
-                      {preset.label}
+                      {label}
                     </button>
                   );
                 })}
@@ -828,7 +838,7 @@ export function TitleScreen({
                           maxLength={14}
                           disabled={isOff}
                           onChange={(e) => setSeatName(seat.color, e.target.value)}
-                          aria-label={`${meta.label} खिलाड़ी का नाम`}
+                          aria-label={t.playerNameAria(t.colors[seat.color])}
                           className="w-full min-w-0 bg-transparent text-sm font-bold text-white placeholder-white/60 focus:outline-none disabled:cursor-not-allowed"
                         />
                       </div>
@@ -854,10 +864,10 @@ export function TitleScreen({
                               {typeOption === 'bot' && <Bot className="h-3 w-3" aria-hidden="true" />}
                               <span>
                                 {typeOption === 'human'
-                                  ? 'इंसान'
+                                  ? t.seatHuman
                                   : typeOption === 'bot'
-                                  ? 'बॉट'
-                                  : 'बंद'}
+                                  ? t.seatBot
+                                  : t.seatOff}
                               </span>
                             </button>
                           );
@@ -878,7 +888,7 @@ export function TitleScreen({
               className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-[#FFE074] to-[#E5A922] px-5 text-base font-black text-[#1A1205] shadow-[0_4px_0_#9A6A0B] active:translate-y-0.5"
             >
               <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-              <span>गेम शुरू करें</span>
+              <span>{t.startGameBtn}</span>
             </button>
           </div>
         </div>

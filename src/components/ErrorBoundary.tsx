@@ -30,7 +30,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             Connection Interrupted
           </h2>
           <p className="max-w-sm text-xs text-[#CBB99C]">
-            Unable to sync online chat right now. Please try again.
+            Unable to sync right now. Please try again.
           </p>
           <button
             type="button"

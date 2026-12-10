@@ -1,12 +1,13 @@
 import React from 'react';
 import { Bot, Trophy, User } from 'lucide-react';
+import { useLanguage } from '../game/i18n';
 import {
   PLAYER_META,
   PlayerStats,
   SeatConfig,
   TokenState,
 } from '../game/ludoEngine';
-import { PlayerCardData, getGenderLabel } from '../game/playerProfileService';
+import { PlayerCardData } from '../game/playerProfileService';
 import { PlayerAvatar } from './PlayerAvatar';
 
 interface PlayerSeatCardProps {
@@ -28,10 +29,11 @@ export function PlayerSeatCard({
   avatarCard,
   diceSlot,
 }: PlayerSeatCardProps) {
+  const { t } = useLanguage();
   const meta = PLAYER_META[seat.color];
   const homeCount = tokens.filter((t) => t.progress === 56).length;
   const activeCount = tokens.filter((t) => t.progress >= 0 && t.progress < 56).length;
-  const genderLabel = getGenderLabel(avatarCard?.gender);
+  const genderLabel = avatarCard?.gender ? t.genders[avatarCard.gender] : '';
 
   return (
     <div
@@ -69,12 +71,12 @@ export function PlayerSeatCard({
           {seat.type === 'bot' ? (
             <>
               <Bot className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>बॉट</span>
+              <span>{t.seatBot}</span>
             </>
           ) : (
             <>
               <User className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>खिलाड़ी</span>
+              <span>{t.seatHuman}</span>
             </>
           )}
         </span>
@@ -85,7 +87,7 @@ export function PlayerSeatCard({
         {stats.finishedOrder !== null ? (
           <span className="flex items-center gap-1 text-xs font-semibold text-[#FFE074]">
             <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Finished #{stats.finishedOrder}</span>
+            <span>{t.finishedRank(stats.finishedOrder)}</span>
           </span>
         ) : (
           <span
@@ -93,20 +95,20 @@ export function PlayerSeatCard({
               isCurrentTurn ? 'text-[#FFE074]' : 'text-[#93C5FD]'
             }`}
           >
-            {isCurrentTurn ? turnPhaseLabel : 'प्रतीक्षा'}
+            {isCurrentTurn ? turnPhaseLabel : t.waitingStatus}
           </span>
         )}
 
         {/* 4 Token Progress Dots */}
-        <div className="flex items-center gap-1.5" aria-label={`${homeCount} of 4 tokens home`}>
-          {tokens.map((t) => {
-            const isHome = t.progress === 56;
-            const isOut = t.progress >= 0 && t.progress < 56;
+        <div className="flex items-center gap-1.5" aria-label={t.homeProgress(homeCount, 4)}>
+          {tokens.map((tok) => {
+            const isHome = tok.progress === 56;
+            const isOut = tok.progress >= 0 && tok.progress < 56;
             return (
               <span
-                key={t.id}
+                key={tok.id}
                 title={
-                  isHome ? 'Reached Home' : isOut ? 'On Board' : 'In Yard'
+                  isHome ? t.tokenTooltipHome : isOut ? t.tokenTooltipOut : t.tokenTooltipYard
                 }
                 className="h-2.5 w-2.5 rounded-full border"
                 style={{
@@ -132,11 +134,11 @@ export function PlayerSeatCard({
 
       {/* Clean Unboxed Tabular Stats */}
       <div className="flex items-center gap-2 border-t border-white/10 pt-2 font-mono text-[11px] text-[#BFDBFE] tabular-nums">
-        <span>घर {homeCount}/4</span>
+        <span>{t.homeProgress(homeCount, 4)}</span>
         <span aria-hidden="true">·</span>
-        <span>बाहर {activeCount}</span>
+        <span>{t.outProgress(activeCount)}</span>
         <span aria-hidden="true">·</span>
-        <span>काटे {stats.captures}</span>
+        <span>{t.cutsProgress(stats.captures)}</span>
       </div>
     </div>
   );

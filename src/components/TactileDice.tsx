@@ -1,4 +1,5 @@
-import { PLAYER_META, PlayerColor } from '../game/ludoEngine';
+import { useLanguage } from '../game/i18n';
+import { PlayerColor } from '../game/ludoEngine';
 
 interface TactileDiceProps {
   value: number;
@@ -53,8 +54,9 @@ export function TactileDice({
   disabled = false,
   size = 'md',
 }: TactileDiceProps) {
+  const { t } = useLanguage();
   const pips = PIP_POSITIONS[value] || PIP_POSITIONS[1];
-  const accent = PLAYER_META[activeColor];
+  const colorLabel = t.colors[activeColor];
   const interactive = canRoll && !isRolling && !disabled;
   const sizeClass = size === 'sm' ? 'h-12 w-12 rounded-xl' : 'h-16 w-16 rounded-2xl';
 
@@ -63,7 +65,7 @@ export function TactileDice({
       type="button"
       onClick={interactive ? onRoll : undefined}
       disabled={!interactive}
-      aria-label={interactive ? `Roll dice for ${accent.label}` : `Dice shows ${value}`}
+      aria-label={interactive ? t.rollDiceAria(colorLabel) : t.diceShowsAria(value)}
       className={`group relative flex shrink-0 ${sizeClass} items-center justify-center transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E5B94C] ${
         interactive
           ? 'cursor-pointer hover:-translate-y-0.5 active:translate-y-0.5 active:scale-95'

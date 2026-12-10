@@ -2,6 +2,7 @@ import { ChangeEvent, FormEvent, useRef, useState } from 'react';
 import { User as FirebaseUser, signOut } from 'firebase/auth';
 import { Camera, Check, LogOut, Smile, X } from 'lucide-react';
 import { auth } from '../firebase';
+import { useLanguage } from '../game/i18n';
 import {
   AvatarType,
   GENDER_OPTIONS,
@@ -30,8 +31,9 @@ export function ProfileSetupModal({
   requireCompletion = false,
   onSaved,
 }: ProfileSetupModalProps) {
+  const { t } = useLanguage();
   const [displayName, setDisplayName] = useState(
-    existingCard?.displayName || user.displayName || 'खिलाड़ी'
+    existingCard?.displayName || user.displayName || t.profileDefaultName
   );
   const [gender, setGender] = useState<PlayerGender>(existingCard?.gender || 'male');
   const [avatarType, setAvatarType] = useState<AvatarType>(
@@ -48,7 +50,7 @@ export function ProfileSetupModal({
 
   const previewCard: PlayerCardData = {
     uid: user.uid,
-    displayName: displayName || 'खिलाड़ी',
+    displayName: displayName || t.profileDefaultName,
     gender,
     avatarType,
     avatarEmoji,
@@ -64,9 +66,7 @@ export function ProfileSetupModal({
       setAvatarPhoto(compressed);
       setAvatarType('photo');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'फोटो अपलोड नहीं हो सकी, दूसरी फोटो चुनें।'
-      );
+      setErrorMsg(err instanceof Error ? err.message : t.profileErrPhoto);
     }
   };
 
@@ -74,7 +74,7 @@ export function ProfileSetupModal({
     e.preventDefault();
     const cleanName = displayName.trim();
     if (!cleanName) {
-      setErrorMsg('कृपया अपना नाम लिखें।');
+      setErrorMsg(t.profileErrNameRequired);
       return;
     }
 
@@ -93,11 +93,9 @@ export function ProfileSetupModal({
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
-        setErrorMsg(
-          'प्रोफाइल सेव करने की अनुमति नहीं मिली (आपका ईमेल या फ़ोन नंबर वेरिफाइड नहीं है या कनेक्शन बाधित है)।'
-        );
+        setErrorMsg(t.profileErrPermission);
       } else {
-        setErrorMsg('प्रोफाइल सेव नहीं हो सकी, कृपया इंटरनेट जांचकर दोबारा कोशिश करें।');
+        setErrorMsg(t.profileErrSaveFailed);
       }
     } finally {
       setSaving(false);
@@ -123,13 +121,13 @@ export function ProfileSetupModal({
             style={{ fontFamily: 'var(--font-display)' }}
             className="text-lg font-bold text-[#FAF4E6]"
           >
-            अपनी खिलाड़ी प्रोफाइल बनाएं
+            {t.profileTitle}
           </h2>
           {!requireCompletion && onClose && (
             <button
               type="button"
               onClick={onClose}
-              aria-label="प्रोफाइल बंद करें"
+              aria-label={t.close}
               className="flex h-10 w-10 items-center justify-center rounded-lg text-[#C5B193] hover:bg-white/10 hover:text-[#FAF4E6]"
             >
               <X className="h-4 w-4" />
@@ -143,7 +141,7 @@ export function ProfileSetupModal({
             <PlayerAvatar card={previewCard} size="lg" />
             <div className="min-w-0 flex-1 space-y-2">
               <p className="truncate text-sm font-bold text-[#FAF4E6]">
-                {displayName.trim() || 'खिलाड़ी'}
+                {displayName.trim() || t.profileDefaultName}
               </p>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -152,7 +150,7 @@ export function ProfileSetupModal({
                   className="flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#E5B94C] px-3 text-xs font-bold text-[#1A110B] hover:bg-[#EEC662]"
                 >
                   <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>फोटो लगाएं</span>
+                  <span>{t.profileUploadPhoto}</span>
                 </button>
                 {avatarType === 'photo' && (
                   <button
@@ -161,7 +159,7 @@ export function ProfileSetupModal({
                     className="flex min-h-[38px] items-center gap-1 rounded-lg border border-white/15 bg-[#2A1D16] px-2.5 text-xs font-semibold text-[#EADBC0]"
                   >
                     <Smile className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>इमोजी चुनें</span>
+                    <span>{t.profileUseEmoji}</span>
                   </button>
                 )}
               </div>
@@ -181,7 +179,7 @@ export function ProfileSetupModal({
               htmlFor="profile-name-input"
               className="mb-1.5 block text-xs font-semibold text-[#C5B193]"
             >
-              आपका नाम (जो सभी खिलाड़ियों को दिखेगा)
+              {t.profileNameLabel}
             </label>
             <input
               id="profile-name-input"
@@ -189,7 +187,7 @@ export function ProfileSetupModal({
               value={displayName}
               maxLength={30}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="अपना नाम लिखें"
+              placeholder={t.profileNamePlaceholder}
               className="h-11 w-full rounded-xl border border-white/15 bg-[#160F0B] px-3 text-base sm:text-sm text-[#FAF4E6] placeholder-[#8E7C62] focus:border-[#E5B94C] focus:outline-none"
             />
           </div>
@@ -197,7 +195,7 @@ export function ProfileSetupModal({
           {/* Gender */}
           <div>
             <span className="mb-1.5 block text-xs font-semibold text-[#C5B193]">
-              जेंडर चुनें
+              {t.profileGenderLabel}
             </span>
             <div className="grid grid-cols-3 gap-2">
               {GENDER_OPTIONS.map((opt) => (
@@ -211,7 +209,7 @@ export function ProfileSetupModal({
                       : 'border-[#E5B94C]/20 bg-[#18100C] text-[#EADBC0] hover:border-[#E5B94C]/50'
                   }`}
                 >
-                  {opt.label}
+                  {t.genders[opt.id] || opt.label}
                 </button>
               ))}
             </div>
@@ -220,7 +218,7 @@ export function ProfileSetupModal({
           {/* Emoji Picker */}
           <div>
             <span className="mb-1.5 block text-xs font-semibold text-[#C5B193]">
-              पसंदीदा इमोजी चुनें
+              {t.profileEmojiLabel}
             </span>
             <div className="grid grid-cols-6 gap-2">
               {PROFILE_EMOJIS.map((emoji) => {
@@ -256,7 +254,7 @@ export function ProfileSetupModal({
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#E5B94C] px-4 text-sm font-bold text-[#1A110B] hover:bg-[#EEC662] disabled:opacity-60"
             >
               <Check className="h-4 w-4" aria-hidden="true" />
-              <span>{saving ? 'सेव हो रहा है...' : 'प्रोफाइल सेव करें और खेलें'}</span>
+              <span>{saving ? t.profileSavingBtn : t.profileSaveBtn}</span>
             </button>
 
             <button
@@ -265,7 +263,7 @@ export function ProfileSetupModal({
               className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#18100C] text-xs font-semibold text-[#C5B193] hover:text-[#FAF4E6]"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>दूसरा नंबर / अकाउंट बदलें (लॉगआउट)</span>
+              <span>{t.profileSwitchAccount}</span>
             </button>
           </div>
         </form>

@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
+import {LanguageProvider} from './game/i18n';
 import './index.css';
 
 registerSW({immediate: true});
@@ -14,4 +15,8 @@ if (adsenseClientId && adsenseClientId.startsWith('ca-pub-')) {
   document.head.appendChild(script);
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <LanguageProvider>
+    <App />
+  </LanguageProvider>
+);
