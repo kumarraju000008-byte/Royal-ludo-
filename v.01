@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.royal_ludo_tau.twa",
+      "sha256_cert_fingerprints": [
+        "9A:3F:95:F3:51:89:56:0B:C4:B3:E7:CD:7F:EB:AC:33:E1:AD:57:98:16:CE:B2:3F:EE:6B:58:68:E3:D8:1E:42"
+      ]
+    }
+  }
+]
