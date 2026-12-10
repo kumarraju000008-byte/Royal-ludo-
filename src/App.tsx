@@ -118,13 +118,19 @@ export default function App() {
   // Auth, Player Profile & Online Matchmaking State
   const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
-  const [guestOfflineMode, setGuestOfflineMode] = useState<boolean>(false);
+  const [authGateOpen, setAuthGateOpen] = useState<boolean>(false);
+  const [pendingAuthAction, setPendingAuthAction] = useState<
+    'online-quick' | 'online-private' | 'profile' | 'chat' | null
+  >(null);
   const [myProfile, setMyProfile] = useState<PlayerCardData | null>(null);
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [requireProfileSetup, setRequireProfileSetup] = useState<boolean>(false);
   const [matchCardsByUid, setMatchCardsByUid] = useState<Record<string, PlayerCardData>>({});
   const [initialRoomCode] = useState<string>(getInitialRoomCodeFromUrl);
+  const [onlineLobbyMode, setOnlineLobbyMode] = useState<'quick' | 'private'>(() =>
+    getInitialRoomCodeFromUrl() ? 'private' : 'quick'
+  );
   const [onlineLobbyOpen, setOnlineLobbyOpen] = useState<boolean>(() => Boolean(getInitialRoomCodeFromUrl()));
   const [activeOnlineMatchId, setActiveOnlineMatchId] = useState<string | null>(null);
   const [onlineMatch, setOnlineMatch] = useState<OnlineMatchData | null>(null);
@@ -154,10 +160,14 @@ export default function App() {
       setProfileModalOpen(false);
       setRequireProfileSetup(false);
       setMatchCardsByUid({});
+      if (initialRoomCode) {
+        setAuthGateOpen(true);
+        setPendingAuthAction('online-private');
+      }
       return;
     }
 
-    setGuestOfflineMode(false);
+    setAuthGateOpen(false);
     setProfileLoading(true);
     fetchPlayerCard(authUser.uid)
       .then((card) => {
@@ -172,6 +182,18 @@ export default function App() {
                 : s
             )
           );
+          if (pendingAuthAction === 'online-quick') {
+            setOnlineLobbyMode('quick');
+            setOnlineLobbyOpen(true);
+          } else if (pendingAuthAction === 'online-private') {
+            setOnlineLobbyMode('private');
+            setOnlineLobbyOpen(true);
+          } else if (pendingAuthAction === 'profile') {
+            setProfileModalOpen(true);
+          } else if (pendingAuthAction === 'chat') {
+            setChatOpen(true);
+          }
+          setPendingAuthAction(null);
         } else {
           setMyProfile(null);
           setRequireProfileSetup(true);
@@ -191,7 +213,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [authUser]);
+  }, [authUser, initialRoomCode, pendingAuthAction]);
 
   const matchPlayerUidsKey = (onlineMatch?.playerUids || []).join('|');
   useEffect(() => {
@@ -386,29 +408,39 @@ export default function App() {
     return unsub;
   }, [activeOnlineMatchId, authUser, clearAllTimers]);
 
-  const startOfflineMatch = useCallback(() => {
-    clearAllTimers();
-    matchSessionRef.current += 1;
-    setActiveOnlineMatchId(null);
-    setOnlineMatch(null);
-    setPlayMode('offline');
-    setOnlineLobbyOpen(false);
+  const startOfflineMatch = useCallback(
+    (overrideSeats?: SeatConfig[]) => {
+      clearAllTimers();
+      matchSessionRef.current += 1;
+      setActiveOnlineMatchId(null);
+      setOnlineMatch(null);
+      setPlayMode('offline');
+      setOnlineLobbyOpen(false);
 
-    const firstColor = activeColors[0] ?? 'red';
-    setTokens(createInitialTokens(activeColors));
-    setStats(createInitialStats());
-    setCurrentPlayer(firstColor);
-    setTurnPhase('AWAIT_ROLL');
-    setDiceValue(6);
-    setConsecutiveSixes(0);
-    setLegalMoves([]);
-    setCaptureBursts([]);
-    setWinnerColor(null);
-    setStandings([]);
-    setEventFeed([`ऑफलाइन मैच शुरू · ${activeColors.length} खिलाड़ी`]);
-    setStatusMessage(`${getSeatDisplayName(firstColor)} की बारी — पासा घुमाएं`);
-    setGameScreen('PLAYING');
-  }, [activeColors, clearAllTimers, getSeatDisplayName]);
+      const effectiveSeats = Array.isArray(overrideSeats) ? overrideSeats : seats;
+      const effectiveColors = effectiveSeats
+        .filter((s) => s.type !== 'off')
+        .map((s) => s.color);
+      const firstColor = effectiveColors[0] ?? 'red';
+      const firstSeat = effectiveSeats.find((s) => s.color === firstColor);
+      const firstName = firstSeat?.name.trim() || PLAYER_META[firstColor].defaultName;
+
+      setTokens(createInitialTokens(effectiveColors));
+      setStats(createInitialStats());
+      setCurrentPlayer(firstColor);
+      setTurnPhase('AWAIT_ROLL');
+      setDiceValue(6);
+      setConsecutiveSixes(0);
+      setLegalMoves([]);
+      setCaptureBursts([]);
+      setWinnerColor(null);
+      setStandings([]);
+      setEventFeed([`ऑफलाइन मैच शुरू · ${effectiveColors.length} खिलाड़ी`]);
+      setStatusMessage(`${firstName} की बारी — पासा घुमाएं`);
+      setGameScreen('PLAYING');
+    },
+    [clearAllTimers, seats]
+  );
 
   const returnToMenu = useCallback(() => {
     clearAllTimers();
@@ -838,7 +870,7 @@ export default function App() {
   // Keyboard shortcuts across screens
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((!authUser && !guestOfflineMode) || profileModalOpen) return;
+      if (authGateOpen || profileModalOpen) return;
 
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         if (e.key === 'Enter' && gameScreen === 'TITLE_MENU' && !onlineLobbyOpen) {
@@ -914,14 +946,13 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    authUser,
+    authGateOpen,
     canHumanInteractTurn,
     chatOpen,
     clearAllTimers,
     diceValue,
     executeMove,
     gameScreen,
-    guestOfflineMode,
     handleRollDice,
     legalMoves,
     onlineLobbyOpen,
@@ -978,47 +1009,57 @@ export default function App() {
   return (
     <ErrorBoundary>
       {!authReady || (authUser && profileLoading) ? (
-        <div className="flex min-h-dvh w-full flex-col items-center justify-center gap-3 bg-[#160F0B] p-6 text-center">
+        <div className="flex min-h-dvh w-full flex-col items-center justify-center gap-3 bg-[#0A347E] p-6 text-center">
           <svg viewBox="0 0 64 64" className="h-14 w-14 animate-pulse" aria-hidden="true">
-            <rect x="4" y="4" width="56" height="56" rx="12" fill="#2A1C15" stroke="#E5B94C" strokeWidth="2.5" />
+            <rect x="4" y="4" width="56" height="56" rx="12" fill="#0E3F99" stroke="#F5C542" strokeWidth="2.5" />
             <polygon points="14,14 32,32 14,50" fill="#C83232" />
             <polygon points="14,14 50,14 32,32" fill="#1F8A4C" />
             <polygon points="50,14 50,50 32,32" fill="#D99B16" />
             <polygon points="14,50 50,50 32,32" fill="#2463B8" />
             <circle cx="32" cy="32" r="7" fill="#FAF4E6" />
           </svg>
-          <p className="text-sm font-semibold text-[#F6D57A]">रॉयल लूडो लोड हो रहा है...</p>
+          <p className="text-sm font-bold text-[#FFE074]">रॉयल लूडो लोड हो रहा है...</p>
         </div>
-      ) : !authUser && !guestOfflineMode ? (
-        <AuthGateScreen onContinueOffline={() => setGuestOfflineMode(true)} />
+      ) : !authUser && authGateOpen ? (
+        <AuthGateScreen
+          onContinueOffline={() => {
+            setAuthGateOpen(false);
+            setPendingAuthAction(null);
+          }}
+        />
       ) : gameScreen === 'TITLE_MENU' ? (
         <TitleScreen
           seats={seats}
           onUpdateSeats={setSeats}
           onStartGame={startOfflineMatch}
-          onOpenOnlineLobby={() => {
+          onOpenOnlineLobby={(mode = 'quick') => {
+            setOnlineLobbyMode(mode);
             if (!authUser) {
-              setGuestOfflineMode(false);
+              setPendingAuthAction(mode === 'private' ? 'online-private' : 'online-quick');
+              setAuthGateOpen(true);
               return;
             }
             setOnlineLobbyOpen(true);
           }}
           onOpenProfile={() => {
             if (!authUser) {
-              setGuestOfflineMode(false);
+              setPendingAuthAction('profile');
+              setAuthGateOpen(true);
               return;
             }
             setRequireProfileSetup(false);
             setProfileModalOpen(true);
           }}
           playerProfile={myProfile}
+          isSignedIn={Boolean(authUser)}
           muted={muted}
           onToggleMute={() => setMuted((m) => !m)}
           musicEnabled={musicEnabled}
           onToggleMusic={() => setMusicEnabled((prev) => !prev)}
           onOpenChat={() => {
             if (!authUser) {
-              setGuestOfflineMode(false);
+              setPendingAuthAction('chat');
+              setAuthGateOpen(true);
               return;
             }
             setChatOpen(true);
@@ -1526,7 +1567,7 @@ export default function App() {
           {gameScreen === 'PAUSED' && (
             <PauseModal
               onResume={() => setGameScreen('PLAYING')}
-              onRestart={playMode === 'offline' ? startOfflineMatch : returnToMenu}
+              onRestart={playMode === 'offline' ? () => startOfflineMatch() : returnToMenu}
               onBackToMenu={returnToMenu}
             />
           )}
@@ -1537,7 +1578,7 @@ export default function App() {
               seats={seats}
               stats={stats}
               standings={standings}
-              onPlayAgain={playMode === 'offline' ? startOfflineMatch : returnToMenu}
+              onPlayAgain={playMode === 'offline' ? () => startOfflineMatch() : returnToMenu}
               onBackToMenu={returnToMenu}
             />
           )}
@@ -1563,6 +1604,7 @@ export default function App() {
             }}
             onOpenChat={() => setChatOpen(true)}
             initialRoomCode={initialRoomCode}
+            initialMode={onlineLobbyMode}
           />
 
           <OnlineChatDrawer

@@ -44,12 +44,14 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         type="button"
         onClick={handleClick}
         aria-label="Install Royal Ludo App"
-        className={`flex items-center gap-2 rounded-lg border border-[#E5B94C]/45 bg-[#2B1D16]/95 text-xs font-semibold text-[#F6D57A] transition-colors hover:border-[#E5B94C] hover:bg-[#38261D] focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0 ${
-          compact ? 'h-10 px-3' : 'h-10 px-3.5'
+        className={`flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#E5B94C]/65 bg-[#0A3075]/95 text-xs font-semibold text-[#FFE074] transition-colors hover:border-[#E5B94C] focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0 ${
+          compact ? 'h-10 w-10 sm:w-auto sm:px-3' : 'h-10 px-3.5'
         }`}
       >
-        <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>{compact ? 'Install' : 'Install App'}</span>
+        <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className={compact ? 'hidden sm:inline' : ''}>
+          {compact ? 'Install' : 'Install App'}
+        </span>
       </button>
 
       {showGuide && (

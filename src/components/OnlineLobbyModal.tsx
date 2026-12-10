@@ -44,6 +44,7 @@ interface OnlineLobbyModalProps {
   onLeaveMatchCleared: () => void;
   onOpenChat: () => void;
   initialRoomCode?: string;
+  initialMode?: 'quick' | 'private';
 }
 
 function formatLobbyError(err: unknown, fallback: string): string {
@@ -71,6 +72,7 @@ export function OnlineLobbyModal({
   onLeaveMatchCleared,
   onOpenChat,
   initialRoomCode = '',
+  initialMode = 'quick',
 }: OnlineLobbyModalProps) {
   const [maxPlayers, setMaxPlayers] = useState<2 | 4>(4);
   const [joinCode, setJoinCode] = useState<string>(initialRoomCode);
@@ -322,7 +324,11 @@ export function OnlineLobbyModal({
               style={{ fontFamily: 'var(--font-display)' }}
               className="text-lg font-bold text-[#FAF4E6]"
             >
-              {isWaitingMatch ? 'ऑनलाइन वेटिंग रूम' : 'ऑनलाइन रूम व मैचिंग'}
+              {isWaitingMatch
+                ? 'ऑनलाइन वेटिंग रूम'
+                : initialMode === 'private'
+                ? 'दोस्तों के साथ प्राइवेट रूम'
+                : 'ऑनलाइन मैचिंग'}
             </h2>
           </div>
 

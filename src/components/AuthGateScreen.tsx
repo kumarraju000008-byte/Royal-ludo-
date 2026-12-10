@@ -329,8 +329,8 @@ export function AuthGateScreen({ onContinueOffline }: AuthGateScreenProps) {
         {/* Welcoming Royal Hostess */}
         <div className="relative flex flex-col justify-end overflow-hidden border-b border-[#E5B94C]/25 bg-[#160F0B] md:border-r md:border-b-0">
           <img
-            src="/src/assets/images/royal_ludo_hostess_1796888156102.jpg"
-            alt="रॉयल लूडो की मुस्कुराती हुई मेज़बान आपका स्वागत कर रही हैं"
+            src="/src/assets/images/royal_blue_namaste_hostess_1796889131211.jpg"
+            alt="रॉयल लूडो की मुस्कुराती हुई मेज़बान नमस्ते करके आपका स्वागत कर रही हैं"
             referrerPolicy="no-referrer"
             className="h-44 w-full object-cover object-top md:h-full"
           />
@@ -568,10 +568,10 @@ export function AuthGateScreen({ onContinueOffline }: AuthGateScreenProps) {
             <button
               type="button"
               onClick={onContinueOffline}
-              className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#18100C] px-3 text-xs font-semibold text-[#EADCC4] hover:border-[#E5B94C]/45 hover:text-[#FAF4E6]"
+              className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#18100C] px-3 text-xs font-semibold text-[#EADCC4] hover:border-[#E5B94C]/45 hover:text-[#FAF4E6]"
             >
               <Play className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
-              <span>बिना लॉगिन ऑफ़लाइन खेलें (बॉट / लोकल)</span>
+              <span>लॉबी में वापस जाएं (बिना लॉगिन ऑफ़लाइन खेलें)</span>
             </button>
           </div>
         )}
