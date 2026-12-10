@@ -28,6 +28,10 @@ import {
   LogIn,
   LogOut,
   MessageSquare,
+  Mic,
+  MicOff,
+  PhoneCall,
+  PhoneOff,
   Plus,
   Send,
   Trash2,
@@ -42,6 +46,7 @@ import {
 } from '../firebase';
 import { PLAYER_META, PlayerColor } from '../game/ludoEngine';
 import { soundFx } from '../game/soundFx';
+import { useRoomVoiceChat } from '../hooks/useRoomVoiceChat';
 import { CHAT_GIFTS, GiftArtwork, GiftId } from './ChatGiftCatalog';
 
 export type ChatSenderColor = PlayerColor | 'spectator';
@@ -63,9 +68,10 @@ interface OnlineChatDrawerProps {
   onClose: () => void;
   activePlayerColor?: ChatSenderColor;
   onUnreadChange?: (count: number) => void;
+  onVoiceStateChange?: (inVoice: boolean, peerCount: number) => void;
 }
 
-const QUICK_CHATS = ['Good luck!', 'Nice cut!', 'Rolled a 6!', 'Your turn!', 'GG!'];
+const QUICK_CHATS = ['गुड लक!', 'बढ़िया चाल!', '6 आया!', 'आपकी बारी!', 'GG!'];
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{3,32}$/;
 
 function formatTime(ts: Timestamp | null): string {
@@ -88,6 +94,7 @@ export function OnlineChatDrawer({
   onClose,
   activePlayerColor = 'spectator',
   onUnreadChange,
+  onVoiceStateChange,
 }: OnlineChatDrawerProps) {
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -111,6 +118,27 @@ export function OnlineChatDrawer({
   const lastSeenMessageIdRef = useRef<string | null>(null);
   const unreadCountRef = useRef<number>(0);
   const listBottomRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    inVoice,
+    isMicMuted,
+    voiceBusy,
+    voiceError,
+    peers,
+    joinVoice,
+    leaveVoice,
+    toggleMicMute,
+  } = useRoomVoiceChat({
+    roomId,
+    roomReady,
+    uid: user?.uid ?? null,
+    displayName: user?.displayName || 'Player',
+    emailVerified: Boolean(user?.emailVerified),
+  });
+
+  useEffect(() => {
+    onVoiceStateChange?.(inVoice, peers.length);
+  }, [inVoice, onVoiceStateChange, peers.length]);
 
   // Auth Readiness Gate
   useEffect(() => {
@@ -290,6 +318,9 @@ export function OnlineChatDrawer({
   };
 
   const handleSignOut = async () => {
+    if (inVoice) {
+      await leaveVoice();
+    }
     await signOut(auth);
     setRoomId('lounge');
     setMessages([]);
@@ -460,7 +491,7 @@ export function OnlineChatDrawer({
       role="dialog"
       aria-modal="true"
       aria-labelledby="online-chat-title"
-      className="fixed inset-y-0 right-0 z-50 flex w-full max-w-sm flex-col border-l border-[#E5B94C]/30 bg-[#1B120E] shadow-2xl"
+      className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full max-w-sm flex-col border-l border-[#E5B94C]/30 bg-[#1B120E] shadow-2xl"
     >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
@@ -471,15 +502,15 @@ export function OnlineChatDrawer({
             style={{ fontFamily: 'var(--font-display)' }}
             className="text-lg font-bold text-[#FAF4E6]"
           >
-            Player Chat
+            वॉइस और लाइव चैट
           </h2>
         </div>
 
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close chat"
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#C5B193] hover:bg-white/10 hover:text-[#FAF4E6]"
+          aria-label="चैट बंद करें"
+          className="flex h-10 w-10 items-center justify-center rounded-lg text-[#C5B193] hover:bg-white/10 hover:text-[#FAF4E6]"
         >
           <X className="h-4 w-4" />
         </button>
@@ -488,17 +519,17 @@ export function OnlineChatDrawer({
       {/* Auth Gate */}
       {!authReady ? (
         <div className="flex flex-1 items-center justify-center p-6 text-xs text-[#C5B193]">
-          Connecting...
+          कनेक्ट हो रहा है...
         </div>
       ) : !user ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#E5B94C]/35 bg-[#261B15]">
-            <MessageSquare className="h-6 w-6 text-[#E5B94C]" aria-hidden="true" />
+            <PhoneCall className="h-6 w-6 text-[#E5B94C]" aria-hidden="true" />
           </div>
           <div className="space-y-1.5">
-            <h3 className="text-base font-bold text-[#FAF4E6]">Join Online Chat</h3>
+            <h3 className="text-base font-bold text-[#FAF4E6]">दोस्तों के साथ चैट और वॉइस कॉल</h3>
             <p className="text-xs leading-relaxed text-[#CBB99C]">
-              Sign in with Google to chat in the Royal Lounge or create a private Room Code to talk with friends while playing.
+              Google से साइन-इन करें और रूम कोड बनाकर दोस्तों के साथ लाइव चैट, गिफ्ट व वॉइस चैट का मज़ा लें।
             </p>
           </div>
           {authError && (
@@ -508,15 +539,15 @@ export function OnlineChatDrawer({
             type="button"
             disabled={authBusy}
             onClick={handleSignIn}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#E5B94C] px-4 text-sm font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:opacity-60"
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#E5B94C] px-4 text-sm font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:opacity-60"
           >
             <LogIn className="h-4 w-4" aria-hidden="true" />
-            <span>{authBusy ? 'Signing in...' : 'Sign in with Google'}</span>
+            <span>{authBusy ? 'साइन-इन हो रहा है...' : 'Google से साइन-इन करें'}</span>
           </button>
         </div>
       ) : (
         <>
-          {/* Signed-in User Bar & Room Controls */}
+          {/* Signed-in User Bar, Room Controls & Voice Chat Strip */}
           <div className="flex flex-col gap-2.5 border-b border-white/10 bg-[#221712] px-4 py-3">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="truncate font-semibold text-[#FAF4E6]">
@@ -528,7 +559,7 @@ export function OnlineChatDrawer({
                 className="flex items-center gap-1 text-[#C5B193] hover:text-[#FAF4E6]"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sign out</span>
+                <span>साइन-आउट</span>
               </button>
             </div>
 
@@ -545,7 +576,7 @@ export function OnlineChatDrawer({
                     <button
                       type="button"
                       onClick={handleCopyCode}
-                      className="flex h-7 items-center gap-1 rounded border border-[#E5B94C]/30 bg-[#18100C] px-2 font-mono text-[11px] text-[#FAF4E6] hover:border-[#E5B94C]"
+                      className="flex h-8 items-center gap-1 rounded border border-[#E5B94C]/30 bg-[#18100C] px-2 font-mono text-[11px] text-[#FAF4E6] hover:border-[#E5B94C]"
                     >
                       {copiedCode ? <Check className="h-3 w-3 text-[#E5B94C]" /> : <Copy className="h-3 w-3" />}
                       <span>{roomId}</span>
@@ -553,9 +584,9 @@ export function OnlineChatDrawer({
                     <button
                       type="button"
                       onClick={() => setRoomId('lounge')}
-                      className="h-7 rounded border border-white/15 px-2 text-[11px] text-[#C5B193] hover:text-[#FAF4E6]"
+                      className="h-8 rounded border border-white/15 px-2 text-[11px] text-[#C5B193] hover:text-[#FAF4E6]"
                     >
-                      Lounge
+                      लाउंज
                     </button>
                   </>
                 )}
@@ -563,10 +594,10 @@ export function OnlineChatDrawer({
                   type="button"
                   disabled={roomBusy}
                   onClick={handleCreatePrivateRoom}
-                  className="flex h-7 items-center gap-1 rounded bg-[#E5B94C] px-2 text-[11px] font-bold text-[#1A110B] hover:bg-[#EEC662] disabled:opacity-50"
+                  className="flex h-8 items-center gap-1 rounded bg-[#E5B94C] px-2.5 text-[11px] font-bold text-[#1A110B] hover:bg-[#EEC662] disabled:opacity-50"
                 >
                   <Plus className="h-3 w-3" aria-hidden="true" />
-                  <span>New Room</span>
+                  <span>नया रूम</span>
                 </button>
               </div>
             </div>
@@ -577,28 +608,104 @@ export function OnlineChatDrawer({
                 type="text"
                 value={joinCodeInput}
                 onChange={(e) => setJoinCodeInput(e.target.value)}
-                placeholder="Enter Room Code (e.g. LUDO-4A2B)"
+                placeholder="रूम कोड डालें (जैसे LUDO-4A2B)"
                 maxLength={32}
                 aria-label="Room code"
-                className="h-8 min-w-0 flex-1 rounded-lg border border-white/15 bg-[#160F0B] px-2.5 text-xs text-[#FAF4E6] placeholder-[#8E7C62] focus:border-[#E5B94C] focus:outline-none"
+                className="h-9 min-w-0 flex-1 rounded-lg border border-white/15 bg-[#160F0B] px-2.5 text-base sm:text-xs text-[#FAF4E6] placeholder-[#8E7C62] focus:border-[#E5B94C] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={roomBusy || !joinCodeInput.trim()}
-                className="h-8 rounded-lg border border-[#E5B94C]/35 bg-[#2B1D16] px-3 text-xs font-semibold text-[#F6D57A] hover:border-[#E5B94C] disabled:opacity-45"
+                className="h-9 rounded-lg border border-[#E5B94C]/35 bg-[#2B1D16] px-3 text-xs font-semibold text-[#F6D57A] hover:border-[#E5B94C] disabled:opacity-45"
               >
-                Join
+                जुड़ें
               </button>
             </form>
 
             {roomError && <p className="text-[11px] text-[#F06A6A]">{roomError}</p>}
+
+            {/* Room Voice Chat Control Strip */}
+            <div className="flex flex-col gap-2 rounded-xl border border-[#E5B94C]/25 bg-[#18100C] px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#F6D57A]">वॉइस चैट</p>
+                  <p className="text-[11px] text-[#C5B193]">
+                    {peers.length === 0
+                      ? 'अभी कोई वॉइस कॉल में नहीं है'
+                      : `${peers.length} खिलाड़ी वॉइस पर जुड़े हैं`}
+                  </p>
+                </div>
+
+                {!inVoice ? (
+                  <button
+                    type="button"
+                    disabled={!roomReady || voiceBusy}
+                    onClick={() => void joinVoice()}
+                    className="flex h-9 items-center gap-1.5 rounded-lg bg-[#E5B94C] px-3 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{voiceBusy ? 'जुड़ रहा है...' : 'वॉइस जुड़ें'}</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void toggleMicMute()}
+                      aria-label={isMicMuted ? 'Unmute microphone' : 'Mute microphone'}
+                      className={`flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        isMicMuted
+                          ? 'border-[#F06A6A]/50 bg-[#3B1B1B] text-[#F7B6B6]'
+                          : 'border-[#E5B94C]/50 bg-[#2A1D15] text-[#F6D57A]'
+                      }`}
+                    >
+                      {isMicMuted ? (
+                        <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{isMicMuted ? 'म्यूट है' : 'माइक ऑन'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void leaveVoice()}
+                      aria-label="Leave voice chat"
+                      className="flex h-9 items-center gap-1 rounded-lg border border-white/15 bg-[#2A1C16] px-2.5 text-xs font-semibold text-[#EADBC0] hover:border-[#F06A6A]/60 hover:text-[#F7B6B6] whitespace-nowrap"
+                    >
+                      <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>छोड़ें</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {peers.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/5 pt-1.5 text-[11px] text-[#DFD0B7]">
+                  {peers.map((peer) => (
+                    <span key={peer.uid} className="flex items-center gap-1">
+                      {peer.isMuted ? (
+                        <MicOff className="h-3 w-3 text-[#C5B193]" aria-hidden="true" />
+                      ) : (
+                        <Mic className="h-3 w-3 text-[#E5B94C]" aria-hidden="true" />
+                      )}
+                      <span className="truncate max-w-[110px]">
+                        {peer.uid === user.uid ? `${peer.displayName} (आप)` : peer.displayName}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {voiceError && (
+                <p className="text-[11px] text-[#F06A6A]">{voiceError}</p>
+              )}
+            </div>
           </div>
 
           {/* Messages Stream */}
           <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
             {messages.length === 0 ? (
               <p className="py-8 text-center text-xs text-[#9D8A70]">
-                No messages yet. Say hello to start chatting!
+                अभी कोई संदेश नहीं है। बातचीत शुरू करने के लिए नमस्ते लिखें!
               </p>
             ) : (
               messages.map((msg) => {
@@ -672,14 +779,14 @@ export function OnlineChatDrawer({
             <div className="border-t border-[#E5B94C]/25 bg-[#1B120E] px-4 py-3">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-semibold text-[#F6D57A]">
-                  Send a Gift
+                  गिफ्ट भेजें
                 </span>
                 <button
                   type="button"
                   onClick={() => setGiftTrayOpen(false)}
                   className="text-[11px] text-[#9D8A70] hover:text-[#FAF4E6]"
                 >
-                  Close
+                  बंद करें
                 </button>
               </div>
               <div className="grid grid-cols-3 gap-2">
@@ -726,7 +833,7 @@ export function OnlineChatDrawer({
                 onClick={() => setGiftTrayOpen((open) => !open)}
                 aria-label="Toggle gift tray"
                 aria-expanded={giftTrayOpen}
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-45 ${
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-45 ${
                   giftTrayOpen
                     ? 'border-[#E5B94C] bg-[#E5B94C] text-[#1A110B]'
                     : 'border-[#E5B94C]/35 bg-[#160F0B] text-[#E5B94C] hover:border-[#E5B94C]'
@@ -738,17 +845,17 @@ export function OnlineChatDrawer({
                 type="text"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Type a message..."
+                placeholder="संदेश लिखें..."
                 maxLength={240}
                 disabled={!roomReady || sending}
                 aria-label="Chat message"
-                className="h-10 min-w-0 flex-1 rounded-xl border border-white/15 bg-[#160F0B] px-3 text-xs text-[#FAF4E6] placeholder-[#8E7C62] focus:border-[#E5B94C] focus:outline-none disabled:opacity-50"
+                className="h-11 min-w-0 flex-1 rounded-xl border border-white/15 bg-[#160F0B] px-3 text-base sm:text-xs text-[#FAF4E6] placeholder-[#8E7C62] focus:border-[#E5B94C] focus:outline-none disabled:opacity-50"
               />
               <button
                 type="submit"
                 disabled={!roomReady || sending || !draft.trim()}
                 aria-label="Send message"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E5B94C] text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:opacity-45"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#E5B94C] text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:opacity-45"
               >
                 <Send className="h-4 w-4" aria-hidden="true" />
               </button>

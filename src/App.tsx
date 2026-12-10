@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MessageSquare, Pause, Volume2, VolumeX } from 'lucide-react';
+import { MessageSquare, Mic, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PauseModal, VictoryModal } from './components/GameModals';
 import { LudoBoard } from './components/LudoBoard';
@@ -72,6 +72,8 @@ export default function App() {
   const [muted, setMuted] = useState<boolean>(getInitialMuted);
   const [chatOpen, setChatOpen] = useState<boolean>(false);
   const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
+  const [voiceActive, setVoiceActive] = useState<boolean>(false);
+  const [voicePeerCount, setVoicePeerCount] = useState<number>(0);
 
   const matchSessionRef = useRef<number>(0);
   const timersRef = useRef<number[]>([]);
@@ -585,9 +587,11 @@ export default function App() {
           onToggleMute={() => setMuted((m) => !m)}
           onOpenChat={() => setChatOpen(true)}
           unreadChatCount={unreadChatCount}
+          voiceActive={voiceActive}
+          voicePeerCount={voicePeerCount}
         />
       ) : (
-        <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#160F0B]">
+        <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-[#160F0B]">
       {/* Rosewood Tabletop Backdrop */}
       <img
         src="/src/assets/images/ludo_tabletop_wood_1796784511310.jpg"
@@ -636,10 +640,24 @@ export default function App() {
             type="button"
             onClick={() => setChatOpen(true)}
             aria-label="Open online player chat"
-            className="flex h-10 items-center gap-1.5 rounded-lg border border-[#E5B94C]/35 bg-[#241913]/90 px-3 text-xs font-semibold text-[#F6D57A] transition-colors hover:border-[#E5B94C] focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0"
+            className={`flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0 ${
+              voiceActive
+                ? 'border-[#E5B94C] bg-[#362417] text-[#F6D57A]'
+                : 'border-[#E5B94C]/35 bg-[#241913]/90 text-[#F6D57A] hover:border-[#E5B94C]'
+            }`}
           >
-            <MessageSquare className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
-            <span>{unreadChatCount > 0 ? `Chat (${unreadChatCount})` : 'Chat'}</span>
+            {voiceActive ? (
+              <Mic className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
+            ) : (
+              <MessageSquare className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
+            )}
+            <span>
+              {voiceActive
+                ? `Voice (${voicePeerCount})`
+                : unreadChatCount > 0
+                ? `Chat (${unreadChatCount})`
+                : 'Chat'}
+            </span>
           </button>
           <PWAInstallButton compact />
           <button
@@ -865,6 +883,10 @@ export default function App() {
         onClose={() => setChatOpen(false)}
         activePlayerColor={gameScreen === 'PLAYING' ? currentPlayer : 'spectator'}
         onUnreadChange={setUnreadChatCount}
+        onVoiceStateChange={(inVoice, count) => {
+          setVoiceActive(inVoice);
+          setVoicePeerCount(count);
+        }}
       />
     </ErrorBoundary>
   );
