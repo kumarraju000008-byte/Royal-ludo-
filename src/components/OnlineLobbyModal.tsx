@@ -46,6 +46,20 @@ interface OnlineLobbyModalProps {
   initialRoomCode?: string;
 }
 
+function formatLobbyError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
+    return `${fallback} (अनुमति नहीं मिली — कृपया दोबारा लॉगिन करें)।`;
+  }
+  if (raw.includes('Quota exceeded')) {
+    return 'दैनिक डेटाबेस सीमा पूरी हो गई है, कृपया कल फिर प्रयास करें।';
+  }
+  if (raw.includes('offline') || raw.includes('unavailable')) {
+    return 'इंटरनेट या सर्वर कनेक्शन कमजोर है, कृपया जांचकर दोबारा कोशिश करें।';
+  }
+  return fallback;
+}
+
 export function OnlineLobbyModal({
   isOpen,
   onClose,
@@ -73,16 +87,23 @@ export function OnlineLobbyModal({
     }
   }, [initialRoomCode]);
 
+  const isWaitingMatch = Boolean(activeMatch && activeMatch.status === 'waiting');
+
   useEffect(() => {
-    if (!isOpen || !authReady || !user || activeMatch) {
+    if (!isOpen || !authReady || !user || isWaitingMatch) {
       setOpenTables([]);
       return;
     }
-    const unsub = subscribePublicWaitingMatches((list) => {
-      setOpenTables(list);
-    });
+    const unsub = subscribePublicWaitingMatches(
+      (list) => {
+        setOpenTables(list);
+      },
+      (err) => {
+        setErrorMsg(formatLobbyError(err, 'लाइव मैच सूची लोड नहीं हो सकी।'));
+      }
+    );
     return unsub;
-  }, [activeMatch, authReady, isOpen, user]);
+  }, [authReady, isOpen, isWaitingMatch, user]);
 
   useEffect(() => {
     if (!isOpen || !user) return;
@@ -108,6 +129,7 @@ export function OnlineLobbyModal({
 
   if (!isOpen) return null;
 
+  const isVerifiedAuth = Boolean(user && (user.emailVerified || user.phoneNumber));
   const displayName =
     (playerName || user?.displayName || 'Player').trim().slice(0, 40) || 'Player';
 
@@ -124,7 +146,11 @@ export function OnlineLobbyModal({
   };
 
   const handleQuickMatch = async () => {
-    if (!user || !user.emailVerified || busyAction) return;
+    if (!user || busyAction) return;
+    if (!isVerifiedAuth) {
+      setErrorMsg('ऑनलाइन खेलने के लिए सत्यापित Google या फ़ोन अकाउंट से लॉगिन करें।');
+      return;
+    }
     setBusyAction('quick');
     setErrorMsg(null);
     try {
@@ -134,15 +160,19 @@ export function OnlineLobbyModal({
         maxPlayers,
       });
       onEnterMatch(matchId);
-    } catch {
-      setErrorMsg('मैच खोजने में समस्या आई, दोबारा कोशिश करें।');
+    } catch (err) {
+      setErrorMsg(formatLobbyError(err, 'मैच खोजने में समस्या आई, दोबारा कोशिश करें।'));
     } finally {
       setBusyAction(null);
     }
   };
 
   const handleCreatePrivate = async () => {
-    if (!user || !user.emailVerified || busyAction) return;
+    if (!user || busyAction) return;
+    if (!isVerifiedAuth) {
+      setErrorMsg('रूम बनाने के लिए सत्यापित Google या फ़ोन अकाउंट से लॉगिन करें।');
+      return;
+    }
     setBusyAction('create');
     setErrorMsg(null);
     try {
@@ -153,8 +183,8 @@ export function OnlineLobbyModal({
         isPublic: false,
       });
       onEnterMatch(matchId);
-    } catch {
-      setErrorMsg('रूम बनाने में समस्या आई।');
+    } catch (err) {
+      setErrorMsg(formatLobbyError(err, 'रूम बनाने में समस्या आई।'));
     } finally {
       setBusyAction(null);
     }
@@ -162,7 +192,11 @@ export function OnlineLobbyModal({
 
   const handleJoinCode = async (e: FormEvent) => {
     e.preventDefault();
-    if (!user || !user.emailVerified || busyAction) return;
+    if (!user || busyAction) return;
+    if (!isVerifiedAuth) {
+      setErrorMsg('रूम से जुड़ने के लिए सत्यापित Google या फ़ोन अकाउंट से लॉगिन करें।');
+      return;
+    }
     setBusyAction('join');
     setErrorMsg(null);
     try {
@@ -177,15 +211,19 @@ export function OnlineLobbyModal({
         setJoinCode('');
         onEnterMatch(res.matchId);
       }
-    } catch {
-      setErrorMsg('रूम से जुड़ने में समस्या आई।');
+    } catch (err) {
+      setErrorMsg(formatLobbyError(err, 'रूम से जुड़ने में समस्या आई।'));
     } finally {
       setBusyAction(null);
     }
   };
 
   const handleJoinOpenTable = async (matchId: string) => {
-    if (!user || !user.emailVerified || busyAction) return;
+    if (!user || busyAction) return;
+    if (!isVerifiedAuth) {
+      setErrorMsg('मैच से जुड़ने के लिए सत्यापित Google या फ़ोन अकाउंट से लॉगिन करें।');
+      return;
+    }
     setBusyAction(`table-${matchId}`);
     setErrorMsg(null);
     try {
@@ -199,8 +237,8 @@ export function OnlineLobbyModal({
       } else {
         onEnterMatch(res.matchId);
       }
-    } catch {
-      setErrorMsg('मैच से जुड़ने में समस्या आई।');
+    } catch (err) {
+      setErrorMsg(formatLobbyError(err, 'मैच से जुड़ने में समस्या आई।'));
     } finally {
       setBusyAction(null);
     }
@@ -243,8 +281,8 @@ export function OnlineLobbyModal({
     setErrorMsg(null);
     try {
       await hostStartMatchWithBots({ match: activeMatch });
-    } catch {
-      setErrorMsg('गेम शुरू करने में समस्या आई।');
+    } catch (err) {
+      setErrorMsg(formatLobbyError(err, 'गेम शुरू करने में समस्या आई।'));
     } finally {
       setBusyAction(null);
     }
@@ -284,7 +322,7 @@ export function OnlineLobbyModal({
               style={{ fontFamily: 'var(--font-display)' }}
               className="text-lg font-bold text-[#FAF4E6]"
             >
-              {activeMatch ? 'ऑनलाइन वेटिंग रूम' : 'ऑनलाइन रूम व मैचिंग'}
+              {isWaitingMatch ? 'ऑनलाइन वेटिंग रूम' : 'ऑनलाइन रूम व मैचिंग'}
             </h2>
           </div>
 
@@ -323,7 +361,7 @@ export function OnlineLobbyModal({
                 <span>{authBusy ? 'साइन-इन हो रहा है...' : 'Google से साइन-इन करें'}</span>
               </button>
             </div>
-          ) : activeMatch ? (
+          ) : isWaitingMatch && activeMatch ? (
             /* Waiting Room Lobby */
             <div className="space-y-4">
               <div className="rounded-xl border border-[#E5B94C]/35 bg-[#18100C] p-3.5 text-center">

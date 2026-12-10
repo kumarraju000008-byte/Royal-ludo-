@@ -1,3 +1,4 @@
+import React from 'react';
 import { Bot, Trophy, User } from 'lucide-react';
 import {
   PLAYER_META,
@@ -15,6 +16,7 @@ interface PlayerSeatCardProps {
   isCurrentTurn: boolean;
   turnPhaseLabel: string;
   avatarCard?: PlayerCardData | null;
+  diceSlot?: React.ReactNode;
 }
 
 export function PlayerSeatCard({
@@ -24,6 +26,7 @@ export function PlayerSeatCard({
   isCurrentTurn,
   turnPhaseLabel,
   avatarCard,
+  diceSlot,
 }: PlayerSeatCardProps) {
   const meta = PLAYER_META[seat.color];
   const homeCount = tokens.filter((t) => t.progress === 56).length;
@@ -119,6 +122,13 @@ export function PlayerSeatCard({
           })}
         </div>
       </div>
+
+      {/* Active Turn Dice Slot (Moves to Active Player) */}
+      {isCurrentTurn && diceSlot && (
+        <div className="border-t border-[#E5B94C]/25 pt-2.5">
+          {diceSlot}
+        </div>
+      )}
 
       {/* Clean Unboxed Tabular Stats */}
       <div className="flex items-center gap-2 border-t border-white/8 pt-2 font-mono text-[11px] text-[#B8A58A] tabular-nums">

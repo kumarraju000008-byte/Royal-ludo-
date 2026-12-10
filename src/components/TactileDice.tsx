@@ -7,6 +7,7 @@ interface TactileDiceProps {
   activeColor: PlayerColor;
   onRoll: () => void;
   disabled?: boolean;
+  size?: 'sm' | 'md';
 }
 
 const PIP_POSITIONS: Record<number, [number, number][]> = {
@@ -50,10 +51,12 @@ export function TactileDice({
   activeColor,
   onRoll,
   disabled = false,
+  size = 'md',
 }: TactileDiceProps) {
   const pips = PIP_POSITIONS[value] || PIP_POSITIONS[1];
   const accent = PLAYER_META[activeColor];
   const interactive = canRoll && !isRolling && !disabled;
+  const sizeClass = size === 'sm' ? 'h-12 w-12 rounded-xl' : 'h-16 w-16 rounded-2xl';
 
   return (
     <button
@@ -61,7 +64,7 @@ export function TactileDice({
       onClick={interactive ? onRoll : undefined}
       disabled={!interactive}
       aria-label={interactive ? `Roll dice for ${accent.label}` : `Dice shows ${value}`}
-      className={`group relative flex h-20 w-20 items-center justify-center rounded-2xl transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E5B94C] ${
+      className={`group relative flex shrink-0 ${sizeClass} items-center justify-center transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E5B94C] ${
         interactive
           ? 'cursor-pointer hover:-translate-y-0.5 active:translate-y-0.5 active:scale-95'
           : 'cursor-default opacity-90'

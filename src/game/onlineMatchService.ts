@@ -13,7 +13,6 @@ import {
   setDoc,
   updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import {
@@ -55,6 +54,7 @@ export interface OnlineMatchData {
 }
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{3,32}$/;
+const STALE_WAITING_MS = 45 * 60 * 1000;
 
 function generateMatchCode(prefix: 'LUDO' | 'QM'): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -68,6 +68,43 @@ function generateMatchCode(prefix: 'LUDO' | 'QM'): string {
 
 function safePlayerName(raw: string): string {
   return raw.trim().slice(0, 40) || 'Player';
+}
+
+function isFreshWaitingMatch(match: OnlineMatchData): boolean {
+  if (match.status !== 'waiting') return false;
+  if (!match.updatedAt || typeof match.updatedAt.toMillis !== 'function') return true;
+  return Date.now() - match.updatedAt.toMillis() < STALE_WAITING_MS;
+}
+
+async function ensureChatRoomForMatch(options: {
+  matchId: string;
+  uid: string;
+  displayName: string;
+  isPublic: boolean;
+}): Promise<void> {
+  const { matchId, uid, displayName, isPublic } = options;
+  const hostName = safePlayerName(displayName);
+  try {
+    const roomRef = doc(db, 'rooms', matchId);
+    const roomSnap = await getDoc(roomRef);
+    if (!roomSnap.exists()) {
+      await setDoc(roomRef, {
+        roomId: matchId,
+        title: isPublic ? `मैच ${matchId}` : `रूम ${matchId}`,
+        isPublic,
+        ownerId: uid,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await setDoc(doc(db, 'rooms', matchId, 'members', uid), {
+      uid,
+      roomId: matchId,
+      displayName: hostName,
+      joinedAt: serverTimestamp(),
+    });
+  } catch {
+    // Chat/voice room setup is non-blocking for starting the Ludo match
+  }
 }
 
 export function tokensRecordToArrays(
@@ -192,26 +229,19 @@ export async function createOnlineMatch(options: {
   };
 
   try {
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'matches', matchId), matchPayload);
-    batch.set(doc(db, 'rooms', matchId), {
-      roomId: matchId,
-      title: isPublic ? `मैच ${matchId}` : `रूम ${matchId}`,
-      isPublic,
-      ownerId: uid,
-      createdAt: serverTimestamp(),
-    });
-    batch.set(doc(db, 'rooms', matchId, 'members', uid), {
-      uid,
-      roomId: matchId,
-      displayName: hostName,
-      joinedAt: serverTimestamp(),
-    });
-    await batch.commit();
-    return matchId;
+    await setDoc(doc(db, 'matches', matchId), matchPayload);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `matches/${matchId}`);
   }
+
+  void ensureChatRoomForMatch({
+    matchId,
+    uid,
+    displayName: hostName,
+    isPublic,
+  });
+
+  return matchId;
 }
 
 export async function joinMatchByCode(options: {
@@ -219,7 +249,7 @@ export async function joinMatchByCode(options: {
   uid: string;
   displayName: string;
 }): Promise<{ ok: true; matchId: string } | { ok: false; reason: string }> {
-  const code = options.matchId.trim().toUpperCase();
+  const code = options.matchId.trim().toUpperCase().replace(/\s+/g, '');
   if (!VALID_ID_REGEX.test(code)) {
     return { ok: false, reason: 'सही रूम कोड डालें (जैसे LUDO-4A2B)।' };
   }
@@ -236,6 +266,9 @@ export async function joinMatchByCode(options: {
 
       const data = snap.data() as OnlineMatchData;
       if (data.playerUids.includes(options.uid)) {
+        if (data.status === 'finished') {
+          return { ok: false as const, reason: 'यह मैच समाप्त हो चुका है, नया रूम बनाएं।' };
+        }
         return { ok: true as const, matchId: code };
       }
 
@@ -271,12 +304,12 @@ export async function joinMatchByCode(options: {
         seats: nextSeats,
         status: shouldStart ? 'playing' : 'waiting',
         lastActionText: shouldStart
-          ? `${playerName} जुड़ गए — गेम शुरू!`
-          : `${playerName} रूम में जुड़े`,
+          ? `${playerName} जुड़ गए — गेम शुरू!`.slice(0, 140)
+          : `${playerName} रूम में जुड़े`.slice(0, 140),
         updatedAt: serverTimestamp(),
       });
 
-      return { ok: true as const, matchId: code };
+      return { ok: true as const, matchId: code, isPublic: data.isPublic };
     });
 
     if (!result.ok) {
@@ -284,22 +317,14 @@ export async function joinMatchByCode(options: {
     }
 
     // Ensure chat & voice membership exists for the joined match room
-    try {
-      const roomRef = doc(db, 'rooms', code);
-      const roomSnap = await getDoc(roomRef);
-      if (roomSnap.exists()) {
-        await setDoc(doc(db, 'rooms', code, 'members', options.uid), {
-          uid: options.uid,
-          roomId: code,
-          displayName: playerName,
-          joinedAt: serverTimestamp(),
-        });
-      }
-    } catch {
-      // Non-fatal if user joined a public match room
-    }
+    void ensureChatRoomForMatch({
+      matchId: code,
+      uid: options.uid,
+      displayName: playerName,
+      isPublic: Boolean(result.isPublic),
+    });
 
-    return result;
+    return { ok: true, matchId: code };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `matches/${code}`);
   }
@@ -314,38 +339,51 @@ export async function findOrCreateQuickMatch(options: {
     const q = query(
       collection(db, 'matches'),
       where('isPublic', '==', true),
-      limit(25)
+      limit(100)
     );
     const snap = await getDocs(q);
-    const candidates = snap.docs
+    const allWaiting = snap.docs
       .map((d) => d.data() as OnlineMatchData)
       .filter(
         (m) =>
-          m.status === 'waiting' &&
+          isFreshWaitingMatch(m) &&
           m.maxPlayers === options.maxPlayers &&
           m.playerUids.length < m.maxPlayers
       );
 
-    // If user already has an open waiting public room, rejoin it first
-    const alreadyMine = candidates.find((m) => m.playerUids.includes(options.uid));
-    if (alreadyMine) {
-      return alreadyMine.matchId;
-    }
+    // 1. Prioritize joining ANOTHER player's waiting room first so 2 searching players pair up!
+    const othersRooms = allWaiting
+      .filter((m) => !m.playerUids.includes(options.uid))
+      .sort((a, b) => b.playerUids.length - a.playerUids.length);
 
-    // Otherwise try joining the fullest available public room
-    candidates.sort((a, b) => b.playerUids.length - a.playerUids.length);
-    for (const candidate of candidates) {
+    for (const candidate of othersRooms) {
       const joined = await joinMatchByCode({
         matchId: candidate.matchId,
         uid: options.uid,
         displayName: options.displayName,
       });
       if (joined.ok) {
+        // Clean up any stale 1-player waiting rooms previously hosted by this user
+        const myOldEmpty = allWaiting.filter(
+          (m) =>
+            m.hostUid === options.uid &&
+            m.playerUids.length === 1 &&
+            m.matchId !== joined.matchId
+        );
+        for (const oldMatch of myOldEmpty) {
+          void deleteDoc(doc(db, 'matches', oldMatch.matchId)).catch(() => {});
+        }
         return joined.matchId;
       }
     }
 
-    // No open room found -> create one and wait for opponent
+    // 2. If no other player's waiting room is available, reuse our own existing open room if any
+    const alreadyMine = allWaiting.find((m) => m.playerUids.includes(options.uid));
+    if (alreadyMine) {
+      return alreadyMine.matchId;
+    }
+
+    // 3. Otherwise create a new public waiting match
     return await createOnlineMatch({
       uid: options.uid,
       displayName: options.displayName,
@@ -421,7 +459,7 @@ export async function leaveWaitingMatch(options: {
     await updateDoc(doc(db, 'matches', match.matchId), {
       playerUids: nextUids,
       seats: nextSeats,
-      lastActionText: `${safePlayerName(displayName)} रूम से बाहर गए`,
+      lastActionText: `${safePlayerName(displayName)} रूम से बाहर गए`.slice(0, 140),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -468,29 +506,37 @@ export function subscribeToOnlineMatch(
       onData(snap.data() as OnlineMatchData);
     },
     (err) => {
-      handleFirestoreError(err, OperationType.GET, path);
+      console.error('Online match subscription error:', path, err);
+      onMissing();
     }
   );
 }
 
 export function subscribePublicWaitingMatches(
-  onData: (matches: OnlineMatchData[]) => void
+  onData: (matches: OnlineMatchData[]) => void,
+  onError?: (err: unknown) => void
 ): () => void {
   const q = query(
     collection(db, 'matches'),
     where('isPublic', '==', true),
-    limit(15)
+    limit(60)
   );
   return onSnapshot(
     q,
     (snap) => {
       const list = snap.docs
         .map((d) => d.data() as OnlineMatchData)
-        .filter((m) => m.status === 'waiting' && m.playerUids.length < m.maxPlayers);
+        .filter((m) => isFreshWaitingMatch(m) && m.playerUids.length < m.maxPlayers)
+        .sort((a, b) => {
+          const aTime = a.updatedAt?.toMillis?.() ?? 0;
+          const bTime = b.updatedAt?.toMillis?.() ?? 0;
+          return bTime - aTime;
+        });
       onData(list);
     },
     (err) => {
-      handleFirestoreError(err, OperationType.LIST, 'matches');
+      console.error('Public matches list error:', err);
+      onError?.(err);
     }
   );
 }

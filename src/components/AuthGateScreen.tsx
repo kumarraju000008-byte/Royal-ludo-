@@ -325,31 +325,55 @@ export function AuthGateScreen({ onContinueOffline }: AuthGateScreenProps) {
         className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#140D09]/92 via-[#1A110C]/85 to-[#140D09]/90"
       />
 
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-[#E5B94C]/40 bg-[#211712]/95 p-5 sm:p-6 shadow-2xl">
-        {/* Crest & Heading */}
-        <div className="flex flex-col items-center text-center">
-          <svg viewBox="0 0 64 64" className="h-14 w-14 shrink-0" aria-hidden="true">
-            <rect x="4" y="4" width="56" height="56" rx="12" fill="#2A1C15" stroke="#E5B94C" strokeWidth="2.5" />
-            <polygon points="14,14 32,32 14,50" fill="#C83232" />
-            <polygon points="14,14 50,14 32,32" fill="#1F8A4C" />
-            <polygon points="50,14 50,50 32,32" fill="#D99B16" />
-            <polygon points="14,50 50,50 32,32" fill="#2463B8" />
-            <circle cx="32" cy="32" r="7" fill="#FAF4E6" stroke="#8B6A3A" strokeWidth="2" />
-          </svg>
-
-          <h1
-            style={{ fontFamily: 'var(--font-display)' }}
-            className="mt-3 text-3xl font-bold text-[#FAF4E6]"
-          >
-            रॉयल लूडो
-          </h1>
-          <p className="mt-1.5 text-sm font-semibold text-[#F6D57A]">
-            अपने दोस्तों के साथ खेलो लूडो और एन्जॉय करो वॉइस चैट के साथ!
-          </p>
-          <p className="mt-1 text-xs leading-relaxed text-[#D7C7AE]">
-            खेलने और अपनी प्रोफाइल (नाम, फोटो, इमोजी) बनाने के लिए Google या फ़ोन नंबर से लॉगिन करें।
-          </p>
+      <div className="relative z-10 w-full max-w-2xl overflow-hidden rounded-2xl border border-[#E5B94C]/40 bg-[#211712]/95 shadow-2xl md:grid md:grid-cols-[240px_minmax(0,1fr)]">
+        {/* Welcoming Royal Hostess */}
+        <div className="relative flex flex-col justify-end overflow-hidden border-b border-[#E5B94C]/25 bg-[#160F0B] md:border-r md:border-b-0">
+          <img
+            src="/src/assets/images/royal_ludo_hostess_1796888156102.jpg"
+            alt="रॉयल लूडो की मुस्कुराती हुई मेज़बान आपका स्वागत कर रही हैं"
+            referrerPolicy="no-referrer"
+            className="h-44 w-full object-cover object-top md:h-full"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#160F0B] via-[#160F0B]/20 to-transparent"
+          />
+          <div className="relative z-10 p-3.5 text-center md:text-left">
+            <p className="text-xs font-bold text-[#F6D57A]">
+              नमस्ते! आइए खेलें रॉयल लूडो
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-[#EADBC0]">
+              लॉगिन करें, अपनी प्रोफाइल सजाएं और दोस्तों के साथ पासा फेंकें!
+            </p>
+          </div>
         </div>
+
+        <div className="p-5 sm:p-6">
+          {/* Crest & Heading */}
+          <div className="flex flex-col items-center text-center md:items-start md:text-left">
+            <div className="flex items-center gap-2.5">
+              <svg viewBox="0 0 64 64" className="h-10 w-10 shrink-0" aria-hidden="true">
+                <rect x="4" y="4" width="56" height="56" rx="12" fill="#2A1C15" stroke="#E5B94C" strokeWidth="2.5" />
+                <polygon points="14,14 32,32 14,50" fill="#C83232" />
+                <polygon points="14,14 50,14 32,32" fill="#1F8A4C" />
+                <polygon points="50,14 50,50 32,32" fill="#D99B16" />
+                <polygon points="14,50 50,50 32,32" fill="#2463B8" />
+                <circle cx="32" cy="32" r="7" fill="#FAF4E6" stroke="#8B6A3A" strokeWidth="2" />
+              </svg>
+              <h1
+                style={{ fontFamily: 'var(--font-display)' }}
+                className="text-2xl sm:text-3xl font-bold text-[#FAF4E6]"
+              >
+                रॉयल लूडो
+              </h1>
+            </div>
+            <p className="mt-2 text-sm font-semibold text-[#F6D57A]">
+              अपने दोस्तों के साथ खेलो लूडो और एन्जॉय करो वॉइस चैट के साथ!
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[#D7C7AE]">
+              खेल शुरू करने और अपनी प्रोफाइल (नाम, फोटो, इमोजी) बनाने के लिए Google या फ़ोन नंबर से लॉगिन करें।
+            </p>
+          </div>
 
         {/* Auth Method Tabs */}
         <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-xl border border-[#E5B94C]/25 bg-[#160F0B] p-1">
@@ -553,6 +577,7 @@ export function AuthGateScreen({ onContinueOffline }: AuthGateScreenProps) {
         )}
 
         <div id="ludo-phone-recaptcha" ref={recaptchaContainerRef} />
+        </div>
       </div>
     </div>
   );

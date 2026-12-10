@@ -235,6 +235,7 @@ export default function App() {
   useEffect(() => {
     const handleUnlock = () => {
       bgMusic.unlock();
+      soundFx.unlock();
     };
     window.addEventListener('pointerdown', handleUnlock, { once: true });
     window.addEventListener('keydown', handleUnlock, { once: true });
@@ -655,6 +656,7 @@ export default function App() {
     if (gameScreen !== 'PLAYING' || turnPhase !== 'AWAIT_ROLL') return;
     if (playMode === 'online' && !isLocalControllerForTurn) return;
 
+    soundFx.unlock();
     const session = matchSessionRef.current;
     const roller = currentPlayer;
     const rollerName = getSeatDisplayName(roller);
@@ -931,6 +933,7 @@ export default function App() {
 
   const handleSelectToken = (tokenId: number) => {
     if (gameScreen !== 'PLAYING' || !canHumanInteractTurn || turnPhase !== 'AWAIT_MOVE') return;
+    soundFx.unlock();
     const move = legalMoves.find((m) => m.tokenId === tokenId);
     if (move) {
       executeMove(move, diceValue);
@@ -952,8 +955,10 @@ export default function App() {
         : 'चाल चल रही है'
       : 'चल रही है...';
 
-  const leftSeats = activeSeats.filter((s) => s.color === 'red' || s.color === 'blue');
-  const rightSeats = activeSeats.filter((s) => s.color === 'green' || s.color === 'yellow');
+  const redSeat = activeSeats.find((s) => s.color === 'red') ?? null;
+  const blueSeat = activeSeats.find((s) => s.color === 'blue') ?? null;
+  const greenSeat = activeSeats.find((s) => s.color === 'green') ?? null;
+  const yellowSeat = activeSeats.find((s) => s.color === 'yellow') ?? null;
   const currentMeta = PLAYER_META[currentPlayer];
 
   const getSeatAvatarCard = useCallback(
@@ -1135,10 +1140,13 @@ export default function App() {
           </header>
 
           {/* Main Arena */}
-          <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1400px] flex-1 flex-col items-center justify-between gap-3 px-4 pb-4 lg:grid lg:grid-cols-[260px_minmax(0,1fr)_260px] lg:items-center lg:gap-6 lg:px-8 lg:pb-6">
-            {/* Mobile Compact Seat Strip */}
-            <div className="grid w-full max-w-[540px] grid-cols-2 gap-2 lg:hidden">
-              {activeSeats.map((seat) => {
+          <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col items-center justify-between gap-2 px-1.5 pb-2 sm:px-4 sm:pb-4 lg:grid lg:grid-cols-[268px_minmax(0,1fr)_268px] lg:items-stretch lg:gap-5 lg:px-6 lg:pb-5">
+            {/* Mobile Top Corner Row (Red Top-Left, Green Top-Right) */}
+            <div className="grid w-full max-w-[600px] grid-cols-2 gap-2 lg:hidden">
+              {[redSeat, greenSeat].map((seat, slotIdx) => {
+                if (!seat) {
+                  return <div key={`top-empty-${slotIdx}`} aria-hidden="true" />;
+                }
                 const meta = PLAYER_META[seat.color];
                 const isTurn = seat.color === currentPlayer;
                 const homeCount = tokens[seat.color].filter((t) => t.progress === 56).length;
@@ -1146,50 +1154,110 @@ export default function App() {
                 return (
                   <div
                     key={seat.color}
-                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
+                    className={`flex min-h-[62px] items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 transition-colors ${
                       isTurn
-                        ? 'border-[#E5B94C] bg-[#2D1F18] text-[#FAF4E6]'
+                        ? 'border-[#E5B94C] bg-[#2D1F18] text-[#FAF4E6] shadow-[0_6px_18px_rgba(229,185,76,0.22)]'
                         : 'border-white/10 bg-[#211712]/85 text-[#C5B193]'
                     }`}
                   >
-                    <div className="flex min-w-0 items-center gap-2">
-                      {seatAvatarCard ? (
-                        <PlayerAvatar card={seatAvatarCard} borderColor={meta.hex} size="xs" />
-                      ) : (
-                        <span
-                          className="h-3 w-3 shrink-0 rounded-full border border-[#FAF4E6]/80"
-                          style={{ backgroundColor: meta.hex }}
-                        />
-                      )}
-                      <span className="truncate font-semibold">
-                        {seat.name.trim() || meta.defaultName}
-                      </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        {seatAvatarCard ? (
+                          <PlayerAvatar card={seatAvatarCard} borderColor={meta.hex} size="xs" />
+                        ) : (
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-full border border-[#FAF4E6]/80"
+                            style={{ backgroundColor: meta.hex }}
+                          />
+                        )}
+                        <span className="truncate text-xs font-bold">
+                          {seat.name.trim() || meta.defaultName}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 font-mono text-[10px] text-[#E5B94C]/90 tabular-nums">
+                        {isTurn ? turnPhaseLabel : `घर ${homeCount}/4`}
+                      </p>
                     </div>
-                    <span className="font-mono text-[11px] tabular-nums">
-                      {isTurn ? turnPhaseLabel : `${homeCount}/4`}
-                    </span>
+                    {isTurn && (
+                      <TactileDice
+                        size="sm"
+                        value={diceValue}
+                        isRolling={turnPhase === 'ROLLING'}
+                        canRoll={
+                          gameScreen === 'PLAYING' &&
+                          canHumanInteractTurn &&
+                          turnPhase === 'AWAIT_ROLL'
+                        }
+                        activeColor={currentPlayer}
+                        onRoll={handleRollDice}
+                        disabled={!canHumanInteractTurn}
+                      />
+                    )}
                   </div>
                 );
               })}
             </div>
 
-            {/* Desktop Left Column */}
-            <aside className="hidden h-full max-h-[672px] flex-col justify-between py-2 lg:flex">
-              <div className="flex flex-col gap-3">
-                {leftSeats.map((seat) => (
+            {/* Desktop Left Column (Red Top-Left, Blue Bottom-Left) */}
+            <aside className="hidden h-full max-h-[780px] flex-col justify-between py-1 lg:flex">
+              <div>
+                {redSeat && (
                   <PlayerSeatCard
-                    key={seat.color}
-                    seat={seat}
-                    tokens={tokens[seat.color]}
-                    stats={stats[seat.color]}
-                    isCurrentTurn={currentPlayer === seat.color}
+                    seat={redSeat}
+                    tokens={tokens[redSeat.color]}
+                    stats={stats[redSeat.color]}
+                    isCurrentTurn={currentPlayer === redSeat.color}
                     turnPhaseLabel={turnPhaseLabel}
-                    avatarCard={getSeatAvatarCard(seat.color)}
+                    avatarCard={getSeatAvatarCard(redSeat.color)}
+                    diceSlot={
+                      currentPlayer === redSeat.color ? (
+                        <div className="flex items-center gap-3">
+                          <TactileDice
+                            value={diceValue}
+                            isRolling={turnPhase === 'ROLLING'}
+                            canRoll={
+                              gameScreen === 'PLAYING' &&
+                              canHumanInteractTurn &&
+                              turnPhase === 'AWAIT_ROLL'
+                            }
+                            activeColor={currentPlayer}
+                            onRoll={handleRollDice}
+                            disabled={!canHumanInteractTurn}
+                          />
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <button
+                              type="button"
+                              disabled={
+                                gameScreen !== 'PLAYING' ||
+                                !canHumanInteractTurn ||
+                                turnPhase !== 'AWAIT_ROLL'
+                              }
+                              onClick={handleRollDice}
+                              className="h-9 w-full rounded-lg bg-[#E5B94C] px-2.5 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70]"
+                            >
+                              {turnPhase === 'ROLLING'
+                                ? 'घूम रहा...'
+                                : turnPhase === 'AWAIT_MOVE'
+                                ? canHumanInteractTurn
+                                  ? 'गोटी चुनें'
+                                  : 'चल रही...'
+                                : canHumanInteractTurn
+                                ? 'पासा घुमाएं'
+                                : 'प्रतीक्षा...'}
+                            </button>
+                            <p className="font-mono text-[10px] text-[#C5B193] tabular-nums">
+                              अंक: {diceValue}
+                              {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      ) : undefined
+                    }
                   />
-                ))}
+                )}
               </div>
 
-              <div className="flex flex-col gap-1.5 rounded-xl border border-[#E5B94C]/15 bg-[#1D140F]/85 p-3.5">
+              <div className="flex flex-col gap-1.5 rounded-xl border border-[#E5B94C]/15 bg-[#1D140F]/85 p-3">
                 <span className="text-xs font-semibold text-[#CBB99C]">हाल की चालें</span>
                 <div className="flex flex-col gap-1 text-xs text-[#A8967B]">
                   {eventFeed.map((item, idx) => (
@@ -1202,10 +1270,67 @@ export default function App() {
                   ))}
                 </div>
               </div>
+
+              <div>
+                {blueSeat && (
+                  <PlayerSeatCard
+                    seat={blueSeat}
+                    tokens={tokens[blueSeat.color]}
+                    stats={stats[blueSeat.color]}
+                    isCurrentTurn={currentPlayer === blueSeat.color}
+                    turnPhaseLabel={turnPhaseLabel}
+                    avatarCard={getSeatAvatarCard(blueSeat.color)}
+                    diceSlot={
+                      currentPlayer === blueSeat.color ? (
+                        <div className="flex items-center gap-3">
+                          <TactileDice
+                            value={diceValue}
+                            isRolling={turnPhase === 'ROLLING'}
+                            canRoll={
+                              gameScreen === 'PLAYING' &&
+                              canHumanInteractTurn &&
+                              turnPhase === 'AWAIT_ROLL'
+                            }
+                            activeColor={currentPlayer}
+                            onRoll={handleRollDice}
+                            disabled={!canHumanInteractTurn}
+                          />
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <button
+                              type="button"
+                              disabled={
+                                gameScreen !== 'PLAYING' ||
+                                !canHumanInteractTurn ||
+                                turnPhase !== 'AWAIT_ROLL'
+                              }
+                              onClick={handleRollDice}
+                              className="h-9 w-full rounded-lg bg-[#E5B94C] px-2.5 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70]"
+                            >
+                              {turnPhase === 'ROLLING'
+                                ? 'घूम रहा...'
+                                : turnPhase === 'AWAIT_MOVE'
+                                ? canHumanInteractTurn
+                                  ? 'गोटी चुनें'
+                                  : 'चल रही...'
+                                : canHumanInteractTurn
+                                ? 'पासा घुमाएं'
+                                : 'प्रतीक्षा...'}
+                            </button>
+                            <p className="font-mono text-[10px] text-[#C5B193] tabular-nums">
+                              अंक: {diceValue}
+                              {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      ) : undefined
+                    }
+                  />
+                )}
+              </div>
             </aside>
 
             {/* Center Unobstructed 15x15 Ludo Board */}
-            <section className="flex min-h-0 w-full flex-1 items-center justify-center">
+            <section className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-1.5">
               <LudoBoard
                 seats={seats}
                 tokens={tokens}
@@ -1217,96 +1342,183 @@ export default function App() {
                 onSelectToken={handleSelectToken}
                 captureBursts={captureBursts}
               />
+              <p className="truncate max-w-[92vw] text-center text-[11px] font-medium text-[#EADBC0] lg:hidden">
+                {statusMessage}
+              </p>
             </section>
 
-            {/* Desktop Right Column */}
-            <aside className="hidden h-full max-h-[672px] flex-col justify-between py-2 lg:flex">
-              <div className="flex flex-col gap-3">
-                {rightSeats.map((seat) => (
+            {/* Desktop Right Column (Green Top-Right, Yellow Bottom-Right) */}
+            <aside className="hidden h-full max-h-[780px] flex-col justify-between py-1 lg:flex">
+              <div>
+                {greenSeat && (
                   <PlayerSeatCard
-                    key={seat.color}
-                    seat={seat}
-                    tokens={tokens[seat.color]}
-                    stats={stats[seat.color]}
-                    isCurrentTurn={currentPlayer === seat.color}
+                    seat={greenSeat}
+                    tokens={tokens[greenSeat.color]}
+                    stats={stats[greenSeat.color]}
+                    isCurrentTurn={currentPlayer === greenSeat.color}
                     turnPhaseLabel={turnPhaseLabel}
-                    avatarCard={getSeatAvatarCard(seat.color)}
+                    avatarCard={getSeatAvatarCard(greenSeat.color)}
+                    diceSlot={
+                      currentPlayer === greenSeat.color ? (
+                        <div className="flex items-center gap-3">
+                          <TactileDice
+                            value={diceValue}
+                            isRolling={turnPhase === 'ROLLING'}
+                            canRoll={
+                              gameScreen === 'PLAYING' &&
+                              canHumanInteractTurn &&
+                              turnPhase === 'AWAIT_ROLL'
+                            }
+                            activeColor={currentPlayer}
+                            onRoll={handleRollDice}
+                            disabled={!canHumanInteractTurn}
+                          />
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <button
+                              type="button"
+                              disabled={
+                                gameScreen !== 'PLAYING' ||
+                                !canHumanInteractTurn ||
+                                turnPhase !== 'AWAIT_ROLL'
+                              }
+                              onClick={handleRollDice}
+                              className="h-9 w-full rounded-lg bg-[#E5B94C] px-2.5 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70]"
+                            >
+                              {turnPhase === 'ROLLING'
+                                ? 'घूम रहा...'
+                                : turnPhase === 'AWAIT_MOVE'
+                                ? canHumanInteractTurn
+                                  ? 'गोटी चुनें'
+                                  : 'चल रही...'
+                                : canHumanInteractTurn
+                                ? 'पासा घुमाएं'
+                                : 'प्रतीक्षा...'}
+                            </button>
+                            <p className="font-mono text-[10px] text-[#C5B193] tabular-nums">
+                              अंक: {diceValue}
+                              {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      ) : undefined
+                    }
                   />
-                ))}
+                )}
               </div>
 
-              <div className="flex flex-col items-center gap-3.5 rounded-2xl border border-[#E5B94C]/30 bg-[#221712]/95 p-5 shadow-xl">
-                <div className="flex w-full items-center justify-between text-xs">
-                  <span className="font-semibold text-[#FAF4E6]">
-                    {getSeatDisplayName(currentPlayer)}
-                  </span>
-                  <span className="font-mono text-[#E5B94C] tabular-nums">
-                    अंक: {diceValue}
-                  </span>
-                </div>
-
-                <TactileDice
-                  value={diceValue}
-                  isRolling={turnPhase === 'ROLLING'}
-                  canRoll={
-                    gameScreen === 'PLAYING' && canHumanInteractTurn && turnPhase === 'AWAIT_ROLL'
-                  }
-                  activeColor={currentPlayer}
-                  onRoll={handleRollDice}
-                  disabled={!canHumanInteractTurn}
-                />
-
-                <button
-                  type="button"
-                  disabled={
-                    gameScreen !== 'PLAYING' ||
-                    !canHumanInteractTurn ||
-                    turnPhase !== 'AWAIT_ROLL'
-                  }
-                  onClick={handleRollDice}
-                  className="h-10 w-full rounded-xl bg-[#E5B94C] px-4 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#FAF4E6]"
-                >
-                  {turnPhase === 'ROLLING'
-                    ? 'पासा घूम रहा है...'
-                    : turnPhase === 'AWAIT_MOVE'
-                    ? canHumanInteractTurn
-                      ? 'गोटी चुनें'
-                      : 'चाल चल रही है...'
-                    : canHumanInteractTurn
-                    ? 'पासा घुमाएं (Space)'
-                    : 'दूसरे खिलाड़ी की बारी...'}
-                </button>
-
-                <p className="text-center font-mono text-[11px] text-[#9F8C72]">
-                  {consecutiveSixes > 0
-                    ? `लगातार 6: ${consecutiveSixes}/3`
-                    : 'Space घुमाएं · 1–4 गोटी'}
-                </p>
+              <div>
+                {yellowSeat && (
+                  <PlayerSeatCard
+                    seat={yellowSeat}
+                    tokens={tokens[yellowSeat.color]}
+                    stats={stats[yellowSeat.color]}
+                    isCurrentTurn={currentPlayer === yellowSeat.color}
+                    turnPhaseLabel={turnPhaseLabel}
+                    avatarCard={getSeatAvatarCard(yellowSeat.color)}
+                    diceSlot={
+                      currentPlayer === yellowSeat.color ? (
+                        <div className="flex items-center gap-3">
+                          <TactileDice
+                            value={diceValue}
+                            isRolling={turnPhase === 'ROLLING'}
+                            canRoll={
+                              gameScreen === 'PLAYING' &&
+                              canHumanInteractTurn &&
+                              turnPhase === 'AWAIT_ROLL'
+                            }
+                            activeColor={currentPlayer}
+                            onRoll={handleRollDice}
+                            disabled={!canHumanInteractTurn}
+                          />
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <button
+                              type="button"
+                              disabled={
+                                gameScreen !== 'PLAYING' ||
+                                !canHumanInteractTurn ||
+                                turnPhase !== 'AWAIT_ROLL'
+                              }
+                              onClick={handleRollDice}
+                              className="h-9 w-full rounded-lg bg-[#E5B94C] px-2.5 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70]"
+                            >
+                              {turnPhase === 'ROLLING'
+                                ? 'घूम रहा...'
+                                : turnPhase === 'AWAIT_MOVE'
+                                ? canHumanInteractTurn
+                                  ? 'गोटी चुनें'
+                                  : 'चल रही...'
+                                : canHumanInteractTurn
+                                ? 'पासा घुमाएं'
+                                : 'प्रतीक्षा...'}
+                            </button>
+                            <p className="font-mono text-[10px] text-[#C5B193] tabular-nums">
+                              अंक: {diceValue}
+                              {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      ) : undefined
+                    }
+                  />
+                )}
               </div>
             </aside>
 
-            {/* Mobile Bottom Dice Bar */}
-            <div className="flex w-full max-w-[540px] items-center justify-between gap-3 rounded-xl border border-[#E5B94C]/25 bg-[#211712]/95 px-3.5 py-2 lg:hidden">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[#FAF4E6]">
-                  {statusMessage}
-                </p>
-                <p className="font-mono text-[11px] text-[#B7A489] tabular-nums">
-                  {turnPhaseLabel} · अंक {diceValue}
-                </p>
-              </div>
-              <div className="scale-75 origin-right shrink-0">
-                <TactileDice
-                  value={diceValue}
-                  isRolling={turnPhase === 'ROLLING'}
-                  canRoll={
-                    gameScreen === 'PLAYING' && canHumanInteractTurn && turnPhase === 'AWAIT_ROLL'
-                  }
-                  activeColor={currentPlayer}
-                  onRoll={handleRollDice}
-                  disabled={!canHumanInteractTurn}
-                />
-              </div>
+            {/* Mobile Bottom Corner Row (Blue Bottom-Left, Yellow Bottom-Right) */}
+            <div className="grid w-full max-w-[600px] grid-cols-2 gap-2 lg:hidden">
+              {[blueSeat, yellowSeat].map((seat, slotIdx) => {
+                if (!seat) {
+                  return <div key={`bot-empty-${slotIdx}`} aria-hidden="true" />;
+                }
+                const meta = PLAYER_META[seat.color];
+                const isTurn = seat.color === currentPlayer;
+                const homeCount = tokens[seat.color].filter((t) => t.progress === 56).length;
+                const seatAvatarCard = getSeatAvatarCard(seat.color);
+                return (
+                  <div
+                    key={seat.color}
+                    className={`flex min-h-[62px] items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 transition-colors ${
+                      isTurn
+                        ? 'border-[#E5B94C] bg-[#2D1F18] text-[#FAF4E6] shadow-[0_6px_18px_rgba(229,185,76,0.22)]'
+                        : 'border-white/10 bg-[#211712]/85 text-[#C5B193]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        {seatAvatarCard ? (
+                          <PlayerAvatar card={seatAvatarCard} borderColor={meta.hex} size="xs" />
+                        ) : (
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-full border border-[#FAF4E6]/80"
+                            style={{ backgroundColor: meta.hex }}
+                          />
+                        )}
+                        <span className="truncate text-xs font-bold">
+                          {seat.name.trim() || meta.defaultName}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 font-mono text-[10px] text-[#E5B94C]/90 tabular-nums">
+                        {isTurn ? turnPhaseLabel : `घर ${homeCount}/4`}
+                      </p>
+                    </div>
+                    {isTurn && (
+                      <TactileDice
+                        size="sm"
+                        value={diceValue}
+                        isRolling={turnPhase === 'ROLLING'}
+                        canRoll={
+                          gameScreen === 'PLAYING' &&
+                          canHumanInteractTurn &&
+                          turnPhase === 'AWAIT_ROLL'
+                        }
+                        activeColor={currentPlayer}
+                        onRoll={handleRollDice}
+                        disabled={!canHumanInteractTurn}
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </main>
 

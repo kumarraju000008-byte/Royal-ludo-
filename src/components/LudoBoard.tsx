@@ -124,7 +124,7 @@ export function LudoBoard({
     : null;
 
   return (
-    <div className="relative aspect-square w-full max-w-[min(86vh,86vw,672px)] select-none">
+    <div className="relative aspect-square w-full max-w-[min(62dvh,96vw,780px)] sm:max-w-[min(78dvh,92vw,780px)] lg:max-w-[min(88dvh,calc(100vw-576px),780px)] select-none">
       {/* Outer rosewood & brass board frame */}
       <div className="h-full w-full rounded-[22px] border-2 border-[#8B6A3A]/70 bg-[#2A1C15] p-2 shadow-[0_24px_55px_rgba(0,0,0,0.68),inset_0_1px_1px_rgba(255,232,185,0.22)] sm:p-3">
         <div className="relative h-full w-full overflow-hidden rounded-[14px] border border-[#C6A25E]/65 bg-[#FAF4E6] shadow-inner">
