@@ -1,30 +1,62 @@
-// Procedural Web Audio background music engine for Royal Ludo
-// Plays a gentle Indian pentatonic (Raag Bhupali) santoor & tabla-inspired loop offline
+// Procedural Web Audio upbeat arcade groove for Royal Ludo
+// Cheerful marimba/pluck melody over a warm I-V-vi-IV pop-arcade bass & light percussion
 
-const STEP_MS = 270;
+const STEP_MS = 165;
 
-// Raag Bhupali in D major pentatonic: D4=293.66, E4=329.63, F#4=369.99, A4=440, B4=493.88, D5=587.33, E5=659.25, F#5=739.99
+// Bright, upbeat C-major / A-minor / F-major / G-major arcade melody (64 steps = 4 bars)
 const MELODY_PATTERN: (number | null)[] = [
-  587.33, null, 493.88, 440.0,
-  369.99, null, 440.0, null,
-  493.88, 587.33, 659.25, null,
-  587.33, null, 440.0, null,
-  369.99, null, 440.0, 493.88,
-  587.33, null, 493.88, 440.0,
-  329.63, null, 369.99, 440.0,
-  293.66, null, null, null,
+  // Bar 1 (C major)
+  523.25, null, 659.25, null,
+  783.99, null, 659.25, 587.33,
+  523.25, null, 587.33, 659.25,
+  783.99, null, 1046.5, null,
+  // Bar 2 (G major)
+  783.99, null, 587.33, null,
+  659.25, null, 587.33, 493.88,
+  587.33, null, 659.25, 783.99,
+  587.33, null, null, null,
+  // Bar 3 (A minor -> F major)
+  523.25, null, 659.25, null,
+  880.0, null, 783.99, 659.25,
+  698.46, null, 880.0, null,
+  783.99, null, 698.46, null,
+  // Bar 4 (G7 -> C resolve)
+  659.25, null, 587.33, 523.25,
+  587.33, null, 783.99, null,
+  659.25, null, 523.25, null,
+  null, null, null, null,
 ];
 
 const BASS_PATTERN: (number | null)[] = [
-  146.83, null, null, null,
-  null, null, 220.0, null,
-  146.83, null, null, null,
-  196.0, null, 220.0, null,
-  146.83, null, null, null,
-  null, null, 220.0, null,
-  164.81, null, 220.0, null,
-  146.83, null, null, null,
+  // Bar 1 (C3 bounce)
+  130.81, null, null, 130.81,
+  null, null, 196.0, null,
+  130.81, null, null, 130.81,
+  null, null, 196.0, null,
+  // Bar 2 (G2 bounce)
+  98.0, null, null, 98.0,
+  null, null, 146.83, null,
+  98.0, null, null, 123.47,
+  146.83, null, 196.0, null,
+  // Bar 3 (A2 -> F2 bounce)
+  110.0, null, null, 110.0,
+  null, null, 164.81, null,
+  87.31, null, null, 87.31,
+  null, null, 130.81, null,
+  // Bar 4 (G2 -> C3)
+  98.0, null, null, 98.0,
+  146.83, null, 196.0, null,
+  130.81, null, 196.0, null,
+  130.81, null, null, null,
 ];
+
+const PAD_CHORDS: Record<number, number[]> = {
+  0: [261.63, 329.63, 392.0], // C
+  16: [246.94, 293.66, 392.0], // G/B
+  32: [220.0, 261.63, 329.63], // Am
+  40: [174.61, 220.0, 261.63], // F
+  48: [196.0, 246.94, 293.66], // G
+};
 
 class LudoMusicEngine {
   private ctx: AudioContext | null = null;
@@ -83,10 +115,10 @@ class LudoMusicEngine {
 
   private updateVolume(): void {
     if (!this.ctx || !this.masterGain) return;
-    const target = !this.enabled ? 0.0001 : this.ducked ? 0.08 : 0.75;
+    const target = !this.enabled ? 0.0001 : this.ducked ? 0.07 : 0.7;
     const now = this.ctx.currentTime;
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setTargetAtTime(target, now, 0.12);
+    this.masterGain.gain.setTargetAtTime(target, now, 0.1);
   }
 
   private syncPlayback(): void {
@@ -116,70 +148,79 @@ class LudoMusicEngine {
   }
 
   private playStep(): void {
-    if (!this.enabled || !this.ctx || !this.masterGain || this.ctx.state !== 'running') {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
       return;
     }
+    if (this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime;
     const idx = this.step % MELODY_PATTERN.length;
     this.step += 1;
 
+    const padNotes = PAD_CHORDS[idx];
+    if (padNotes) {
+      padNotes.forEach((f) => this.triggerSoftPad(f, now));
+    }
+
     const melodyFreq = MELODY_PATTERN[idx];
     if (melodyFreq) {
-      this.triggerSantoorPluck(melodyFreq, now);
+      this.triggerMarimbaPluck(melodyFreq, now);
     }
 
     const bassFreq = BASS_PATTERN[idx];
     if (bassFreq) {
-      this.triggerWarmDrone(bassFreq, now);
+      this.triggerBounceBass(bassFreq, now);
     }
 
-    // Soft rhythmic tabla-style pulse on steady beats
+    // Crisp 4-on-the-floor light groove
     if (idx % 4 === 0) {
-      this.triggerTablaLow(now);
+      this.triggerSoftKick(now);
     } else if (idx % 4 === 2) {
-      this.triggerWoodTap(now);
+      this.triggerSnapTick(now);
+    } else if (idx % 2 === 1) {
+      this.triggerHiHat(now);
     }
   }
 
-  private triggerSantoorPluck(freq: number, now: number): void {
+  private triggerMarimbaPluck(freq: number, now: number): void {
     if (!this.ctx || !this.masterGain) return;
 
-    const osc1 = this.ctx.createOscillator();
-    const osc2 = this.ctx.createOscillator();
+    const osc = this.ctx.createOscillator();
+    const harm = this.ctx.createOscillator();
     const filter = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
+    const harmGain = this.ctx.createGain();
 
-    osc1.type = 'triangle';
-    osc1.frequency.setValueAtTime(freq, now);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
 
-    osc2.type = 'sine';
-    osc2.frequency.setValueAtTime(freq * 2, now);
+    harm.type = 'sine';
+    harm.frequency.setValueAtTime(freq * 2, now);
+    harmGain.gain.setValueAtTime(0.18, now);
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(2100, now);
-    filter.frequency.exponentialRampToValueAtTime(700, now + 0.42);
-
-    const osc2Gain = this.ctx.createGain();
-    osc2Gain.gain.setValueAtTime(0.22, now);
+    filter.frequency.setValueAtTime(2800, now);
+    filter.frequency.exponentialRampToValueAtTime(950, now + 0.24);
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.085, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.48);
+    gain.gain.linearRampToValueAtTime(0.085, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
 
-    osc1.connect(filter);
-    osc2.connect(osc2Gain);
-    osc2Gain.connect(filter);
+    osc.connect(filter);
+    harm.connect(harmGain);
+    harmGain.connect(filter);
     filter.connect(gain);
     gain.connect(this.masterGain);
 
-    osc1.start(now);
-    osc2.start(now);
-    osc1.stop(now + 0.5);
-    osc2.stop(now + 0.5);
+    osc.start(now);
+    harm.start(now);
+    osc.stop(now + 0.3);
+    harm.stop(now + 0.3);
   }
 
-  private triggerWarmDrone(freq: number, now: number): void {
+  private triggerSoftPad(freq: number, now: number): void {
     if (!this.ctx || !this.masterGain) return;
 
     const osc = this.ctx.createOscillator();
@@ -188,48 +229,73 @@ class LudoMusicEngine {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, now);
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.055, now + 0.08);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(0.018, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + 1.25);
 
     osc.connect(gain);
     gain.connect(this.masterGain);
 
     osc.start(now);
-    osc.stop(now + 1.0);
+    osc.stop(now + 1.3);
   }
 
-  private triggerTablaLow(now: number): void {
+  private triggerBounceBass(freq: number, now: number): void {
+    if (!this.ctx || !this.masterGain) return;
+
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(420, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.085, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  private triggerSoftKick(now: number): void {
     if (!this.ctx || !this.masterGain) return;
 
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
 
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(118, now);
-    osc.frequency.exponentialRampToValueAtTime(64, now + 0.11);
+    osc.frequency.setValueAtTime(128, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.09);
 
-    gain.gain.setValueAtTime(0.048, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    gain.gain.setValueAtTime(0.075, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
 
     osc.connect(gain);
     gain.connect(this.masterGain);
 
     osc.start(now);
-    osc.stop(now + 0.15);
+    osc.stop(now + 0.12);
   }
 
-  private triggerWoodTap(now: number): void {
+  private triggerSnapTick(now: number): void {
     if (!this.ctx || !this.masterGain) return;
 
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
 
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(540, now);
+    osc.frequency.setValueAtTime(760, now);
     osc.frequency.exponentialRampToValueAtTime(280, now + 0.04);
 
-    gain.gain.setValueAtTime(0.02, now);
+    gain.gain.setValueAtTime(0.035, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
 
     osc.connect(gain);
@@ -237,6 +303,30 @@ class LudoMusicEngine {
 
     osc.start(now);
     osc.stop(now + 0.055);
+  }
+
+  private triggerHiHat(now: number): void {
+    if (!this.ctx || !this.masterGain) return;
+
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1850, now);
+
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(1400, now);
+
+    gain.gain.setValueAtTime(0.012, now);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.025);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+
+    osc.start(now);
+    osc.stop(now + 0.03);
   }
 }
 

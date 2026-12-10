@@ -25,8 +25,8 @@ export default defineConfig(() => {
           short_name: 'Royal Ludo',
           description:
             'Classic 4-player Indian Ludo board game with tactical AI opponents, pass-and-play multiplayer, and offline play.',
-          theme_color: '#160F0B',
-          background_color: '#160F0B',
+          theme_color: '#0C449D',
+          background_color: '#082E73',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -58,6 +58,7 @@ export default defineConfig(() => {
             /^\/sitemap\.xml$/,
             /^\/robots\.txt$/,
             /^\/google.*\.html$/,
+            /^\/\.well-known\//,
             /^\/__\//,
           ],
           runtimeCaching: [

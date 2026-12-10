@@ -31,15 +31,15 @@ interface LudoBoardProps {
 }
 
 function StarIcon({ cx, cy, fill }: { cx: number; cy: number; fill: string }) {
-  const outer = 28;
-  const inner = 12;
+  const outer = 30;
+  const inner = 13;
   const pts: string[] = [];
-  for (let i = 0; i < 8; i++) {
-    const angle = (Math.PI / 4) * i - Math.PI / 2;
+  for (let i = 0; i < 10; i++) {
+    const angle = (Math.PI / 5) * i - Math.PI / 2;
     const r = i % 2 === 0 ? outer : inner;
     pts.push(`${cx + Math.cos(angle) * r},${cy + Math.sin(angle) * r}`);
   }
-  return <polygon points={pts.join(' ')} fill={fill} opacity={0.85} />;
+  return <polygon points={pts.join(' ')} fill={fill} />;
 }
 
 function StartArrow({
@@ -56,9 +56,12 @@ function StartArrow({
   return (
     <g transform={`translate(${cx}, ${cy}) rotate(${rotation})`}>
       <path
-        d="M-22 -7 L4 -7 L4 -17 L24 0 L4 17 L4 7 L-22 7 Z"
-        fill={fill}
-        opacity={0.92}
+        d="M-20 -18 L6 0 L-20 18 L-10 0 Z"
+        fill="none"
+        stroke={fill}
+        strokeWidth={6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </g>
   );
@@ -72,10 +75,17 @@ const YARD_POSITIONS: Record<PlayerColor, { x: number; y: number }> = {
 };
 
 const START_ARROW_ROTATION: Record<number, number> = {
-  0: 0, // Red -> right
-  13: 90, // Green -> down
-  26: 180, // Yellow -> left
-  39: 270, // Blue -> up
+  0: 0,
+  13: 90,
+  26: 180,
+  39: 270,
+};
+
+const BOARD_COLORS: Record<PlayerColor, { fill: string; dark: string; light: string }> = {
+  red: { fill: '#E11D48', dark: '#9F1239', light: '#FDA4AF' },
+  green: { fill: '#16A34A', dark: '#14532D', light: '#86EFAC' },
+  yellow: { fill: '#FACC15', dark: '#A16207', light: '#FEF08A' },
+  blue: { fill: '#0284C7', dark: '#075985', light: '#7DD3FC' },
 };
 
 export function LudoBoard({
@@ -112,7 +122,6 @@ export function LudoBoard({
     positionBuckets.set(key, list);
   }
 
-  // Compute preview destination for hovered movable token
   const hoveredMove =
     canSelectToken && hoveredTokenId !== null ? legalMoveMap.get(hoveredTokenId) ?? null : null;
   const previewXY = hoveredMove
@@ -124,26 +133,40 @@ export function LudoBoard({
     : null;
 
   return (
-    <div className="relative aspect-square w-full max-w-[min(62dvh,96vw,780px)] sm:max-w-[min(78dvh,92vw,780px)] lg:max-w-[min(88dvh,calc(100vw-576px),780px)] select-none">
-      {/* Outer rosewood & brass board frame */}
-      <div className="h-full w-full rounded-[22px] border-2 border-[#8B6A3A]/70 bg-[#2A1C15] p-2 shadow-[0_24px_55px_rgba(0,0,0,0.68),inset_0_1px_1px_rgba(255,232,185,0.22)] sm:p-3">
-        <div className="relative h-full w-full overflow-hidden rounded-[14px] border border-[#C6A25E]/65 bg-[#FAF4E6] shadow-inner">
+    <div className="relative aspect-square w-full max-w-[min(65dvh,98vw,780px)] sm:max-w-[min(78dvh,92vw,780px)] lg:max-w-[min(86dvh,calc(100vw-576px),780px)] select-none">
+      {/* Crisp Classic White Ludo Board Frame */}
+      <div className="h-full w-full rounded-[14px] border-[3px] border-[#0A1738] bg-[#FFFFFF] p-0.5 shadow-[0_18px_45px_rgba(0,0,0,0.52)] sm:rounded-[18px] sm:p-1">
+        <div className="relative h-full w-full overflow-hidden rounded-[10px] border border-[#1E293B] bg-[#FFFFFF]">
           <svg
             viewBox="0 0 1500 1500"
-            className="h-full w-full block"
+            className="block h-full w-full"
             role="img"
             aria-label="Ludo Game Board"
           >
-            {/* Base Ivory Surface */}
-            <rect x="0" y="0" width="1500" height="1500" fill="#FAF4E6" />
+            {/* Base Crisp White Surface */}
+            <rect x="0" y="0" width="1500" height="1500" fill="#FFFFFF" />
 
             {/* Outer Track 52 Squares */}
             {OUTER_TRACK_COORDS.map((coord, idx) => {
               const startColor = START_TRACK_COLOR[idx];
               const isStar = STAR_TRACK_INDICES.has(idx);
-              const meta = startColor ? PLAYER_META[startColor] : null;
+              const colorPalette = startColor ? BOARD_COLORS[startColor] : null;
               const x = coord.col * 100;
               const y = coord.row * 100;
+
+              // Entry chevron squares (just before each player's home stretch)
+              const entryArrowColor =
+                idx === 50
+                  ? BOARD_COLORS.red.fill
+                  : idx === 11
+                  ? BOARD_COLORS.green.fill
+                  : idx === 24
+                  ? BOARD_COLORS.yellow.fill
+                  : idx === 37
+                  ? BOARD_COLORS.blue.fill
+                  : null;
+              const entryArrowRot =
+                idx === 50 ? 0 : idx === 11 ? 90 : idx === 24 ? 180 : idx === 37 ? 270 : 0;
 
               return (
                 <g key={`track-${idx}`}>
@@ -152,19 +175,32 @@ export function LudoBoard({
                     y={y}
                     width={100}
                     height={100}
-                    fill={meta ? meta.hex : isStar ? '#F2E8D2' : '#FAF4E6'}
-                    stroke="#CFC0A4"
-                    strokeWidth={2}
+                    fill={colorPalette ? colorPalette.fill : '#FFFFFF'}
+                    stroke="#334155"
+                    strokeWidth={2.5}
                   />
-                  {meta && (
+                  {colorPalette && (
                     <StartArrow
                       cx={x + 50}
                       cy={y + 50}
                       rotation={START_ARROW_ROTATION[idx]}
-                      fill="#FAF4E6"
+                      fill="#FFFFFF"
                     />
                   )}
-                  {isStar && <StarIcon cx={x + 50} cy={y + 50} fill="#9C7A3C" />}
+                  {!colorPalette && entryArrowColor && (
+                    <StartArrow
+                      cx={x + 50}
+                      cy={y + 50}
+                      rotation={entryArrowRot}
+                      fill={entryArrowColor}
+                    />
+                  )}
+                  {isStar && !colorPalette && (
+                    <StarIcon cx={x + 50} cy={y + 50} fill="#CBD5E1" />
+                  )}
+                  {isStar && colorPalette && (
+                    <StarIcon cx={x + 50} cy={y + 50} fill="#FFFFFF" />
+                  )}
                 </g>
               );
             })}
@@ -178,8 +214,8 @@ export function LudoBoard({
                   y={coord.row * 100}
                   width={100}
                   height={100}
-                  fill={PLAYER_META[color].hex}
-                  stroke="#FAF4E6"
+                  fill={BOARD_COLORS[color].fill}
+                  stroke="#334155"
                   strokeWidth={2.5}
                 />
               ))
@@ -188,24 +224,23 @@ export function LudoBoard({
             {/* 4 Corner Yards (600x600 each) */}
             {PLAYER_ORDER.map((color) => {
               const pos = YARD_POSITIONS[color];
-              const meta = PLAYER_META[color];
+              const palette = BOARD_COLORS[color];
               const isSeatActive = activeSeatColors.includes(color);
               const isTurn = currentPlayer === color;
 
               return (
                 <g key={`yard-${color}`} opacity={isSeatActive ? 1 : 0.45}>
-                  {/* Colored outer yard frame */}
                   <rect
                     x={pos.x}
                     y={pos.y}
                     width={600}
                     height={600}
-                    fill={meta.hex}
-                    stroke="#8B6A3A"
-                    strokeWidth={3}
+                    fill={palette.fill}
+                    stroke="#1E293B"
+                    strokeWidth={3.5}
                   />
 
-                  {/* Active turn brass inlay highlight inside yard */}
+                  {/* Active turn crisp glow frame inside yard */}
                   {isTurn && (
                     <rect
                       x={pos.x + 14}
@@ -214,49 +249,39 @@ export function LudoBoard({
                       height={572}
                       rx={36}
                       fill="none"
-                      stroke="#F6D57A"
-                      strokeWidth={6}
+                      stroke="#FEF08A"
+                      strokeWidth={9}
                     />
                   )}
 
-                  {/* Inner ivory cushion */}
+                  {/* Rounded White Inner Cushion */}
                   <rect
-                    x={pos.x + 92}
-                    y={pos.y + 92}
-                    width={416}
-                    height={416}
+                    x={pos.x + 90}
+                    y={pos.y + 90}
+                    width={420}
+                    height={420}
                     rx={44}
-                    fill="#FAF4E6"
-                    stroke={meta.darkHex}
-                    strokeWidth={4}
+                    fill="#FFFFFF"
+                    stroke="#1E293B"
+                    strokeWidth={3.5}
                   />
 
-                  {/* 4 Token Resting Pedestals */}
+                  {/* 4 Neutral Circular Token Bases */}
                   {[
-                    [200, 200],
-                    [400, 200],
-                    [200, 400],
-                    [400, 400],
+                    [202, 202],
+                    [398, 202],
+                    [202, 398],
+                    [398, 398],
                   ].map(([ox, oy], spotIdx) => (
-                    <g key={`spot-${color}-${spotIdx}`}>
-                      <circle
-                        cx={pos.x + ox}
-                        cy={pos.y + oy}
-                        r={54}
-                        fill={meta.lightHex}
-                        stroke={meta.hex}
-                        strokeWidth={5}
-                      />
-                      <circle
-                        cx={pos.x + ox}
-                        cy={pos.y + oy}
-                        r={38}
-                        fill="none"
-                        stroke={meta.hex}
-                        strokeWidth={1.5}
-                        opacity={0.4}
-                      />
-                    </g>
+                    <circle
+                      key={`spot-${color}-${spotIdx}`}
+                      cx={pos.x + ox}
+                      cy={pos.y + oy}
+                      r={52}
+                      fill="#CBD5E1"
+                      stroke="#94A3B8"
+                      strokeWidth={2}
+                    />
                   ))}
                 </g>
               );
@@ -264,44 +289,39 @@ export function LudoBoard({
 
             {/* Center Home Pinwheel (600,600 -> 900,900) */}
             <g>
-              {/* Red Left Triangle */}
               <polygon
                 points="600,600 750,750 600,900"
-                fill={PLAYER_META.red.hex}
-                stroke="#FAF4E6"
+                fill={BOARD_COLORS.red.fill}
+                stroke="#1E293B"
                 strokeWidth={3}
               />
-              {/* Green Top Triangle */}
               <polygon
                 points="600,600 900,600 750,750"
-                fill={PLAYER_META.green.hex}
-                stroke="#FAF4E6"
+                fill={BOARD_COLORS.green.fill}
+                stroke="#1E293B"
                 strokeWidth={3}
               />
-              {/* Yellow Right Triangle */}
               <polygon
                 points="900,600 900,900 750,750"
-                fill={PLAYER_META.yellow.hex}
-                stroke="#FAF4E6"
+                fill={BOARD_COLORS.yellow.fill}
+                stroke="#1E293B"
                 strokeWidth={3}
               />
-              {/* Blue Bottom Triangle */}
               <polygon
                 points="600,900 900,900 750,750"
-                fill={PLAYER_META.blue.hex}
-                stroke="#FAF4E6"
+                fill={BOARD_COLORS.blue.fill}
+                stroke="#1E293B"
                 strokeWidth={3}
               />
-              {/* Center Brass Medallion */}
               <circle
                 cx={750}
                 cy={750}
-                r={36}
-                fill="#FAF4E6"
-                stroke="#9C7A3C"
-                strokeWidth={4}
+                r={30}
+                fill="#FFFFFF"
+                stroke="#1E293B"
+                strokeWidth={3}
               />
-              <StarIcon cx={750} cy={750} fill="#9C7A3C" />
+              <StarIcon cx={750} cy={750} fill="#F59E0B" />
             </g>
 
             {/* Destination Preview Ring on Token Hover */}
@@ -312,7 +332,7 @@ export function LudoBoard({
                   cy={previewXY.y * 100}
                   r={38}
                   fill="none"
-                  stroke={hoveredMove.captures.length > 0 ? '#DC2626' : '#E5B94C'}
+                  stroke={hoveredMove.captures.length > 0 ? '#DC2626' : '#2563EB'}
                   strokeWidth={6}
                   strokeDasharray="10 7"
                 />
@@ -320,14 +340,14 @@ export function LudoBoard({
                   cx={previewXY.x * 100}
                   cy={previewXY.y * 100}
                   r={18}
-                  fill={hoveredMove.captures.length > 0 ? '#DC2626' : '#E5B94C'}
+                  fill={hoveredMove.captures.length > 0 ? '#DC2626' : '#2563EB'}
                   opacity={0.28}
                 />
               </g>
             )}
           </svg>
 
-          {/* Interactive HTML/SVG Token Layer (Compositor-Smooth Transitions) */}
+          {/* Interactive 3D Sculpted Pawn Layer */}
           <div className="pointer-events-none absolute inset-0">
             {allActiveTokens.map((token) => {
               const xy = getTokenBoardXY(token);
@@ -337,18 +357,17 @@ export function LudoBoard({
                 (b) => b.color === token.color && b.id === token.id
               );
 
-              // Offset multiple tokens sharing a square so all are visible
               let offsetX = 0;
               let offsetY = 0;
               let scale = 1;
               if (bucket.length === 2) {
-                offsetX = idxInBucket === 0 ? -1.1 : 1.1;
-                scale = 0.82;
+                offsetX = idxInBucket === 0 ? -1.15 : 1.15;
+                scale = 0.84;
               } else if (bucket.length === 3) {
                 const angles = [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6];
                 offsetX = Math.cos(angles[idxInBucket]) * 1.15;
                 offsetY = Math.sin(angles[idxInBucket]) * 1.15;
-                scale = 0.74;
+                scale = 0.76;
               } else if (bucket.length >= 4) {
                 const offsets = [
                   [-1.05, -1.05],
@@ -359,7 +378,7 @@ export function LudoBoard({
                 const pair = offsets[idxInBucket % 4];
                 offsetX = pair[0];
                 offsetY = pair[1];
-                scale = 0.68;
+                scale = 0.7;
               }
 
               const leftPct = (xy.x / 15) * 100 + offsetX;
@@ -369,6 +388,7 @@ export function LudoBoard({
                 token.color === currentPlayer &&
                 legalMoveMap.has(token.id);
               const meta = PLAYER_META[token.color];
+              const palette = BOARD_COLORS[token.color];
               const isCurrentOwner = token.color === currentPlayer;
 
               return (
@@ -387,14 +407,14 @@ export function LudoBoard({
                   style={{
                     left: `${leftPct}%`,
                     top: `${topPct}%`,
-                    transform: `translate(-50%, -50%) scale(${
-                      isMovable ? Math.max(scale, 0.92) * 1.08 : scale
+                    transform: `translate(-50%, -62%) scale(${
+                      isMovable ? Math.max(scale, 0.94) * 1.12 : scale
                     })`,
                     zIndex: isMovable ? 30 : isCurrentOwner ? 20 : 10,
                   }}
-                  className={`absolute flex h-[7.2%] w-[7.2%] min-h-[24px] min-w-[24px] items-center justify-center rounded-full transition-transform duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5B94C] ${
+                  className={`absolute flex h-[8.2%] w-[7.2%] min-h-[26px] min-w-[24px] items-center justify-center rounded-full transition-transform duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5C542] ${
                     isMovable
-                      ? 'pointer-events-auto cursor-pointer hover:scale-110'
+                      ? 'pointer-events-auto cursor-pointer hover:scale-115'
                       : 'pointer-events-none'
                   }`}
                 >
@@ -402,40 +422,62 @@ export function LudoBoard({
                   {isMovable && (
                     <span
                       aria-hidden="true"
-                      className="animate-token-ready absolute -inset-[22%] rounded-full border-[3px] border-[#E5B94C] bg-[#E5B94C]/25 shadow-[0_0_12px_rgba(229,185,76,0.75)]"
+                      className="animate-token-ready absolute -inset-[18%] rounded-full border-[3px] border-[#FACC15] bg-[#FACC15]/30 shadow-[0_0_12px_rgba(250,204,21,0.85)]"
                     />
                   )}
 
-                  {/* Sculpted Pawn Disc */}
+                  {/* 3D Sculpted Classic Ludo Pawn */}
                   <svg
-                    viewBox="0 0 64 64"
-                    className="relative h-full w-full drop-shadow-[0_3px_4px_rgba(0,0,0,0.45)]"
+                    viewBox="0 0 64 78"
+                    className="relative h-full w-full drop-shadow-[0_4px_4px_rgba(0,0,0,0.45)]"
                     aria-hidden="true"
                   >
-                    <circle cx="32" cy="34" r="25" fill={meta.darkHex} />
+                    {/* Base Shadow */}
+                    <ellipse cx="32" cy="70" rx="20" ry="6.5" fill="rgba(15,23,42,0.4)" />
+                    {/* Pawn Pedestal */}
+                    <ellipse
+                      cx="32"
+                      cy="65"
+                      rx="18"
+                      ry="6.5"
+                      fill={palette.dark}
+                      stroke="#0F172A"
+                      strokeWidth="2.2"
+                    />
+                    {/* Pawn Conical Body */}
+                    <path
+                      d="M16 63 L25 30 L39 30 L48 63 Z"
+                      fill={palette.fill}
+                      stroke="#0F172A"
+                      strokeWidth="2.2"
+                      strokeLinejoin="round"
+                    />
+                    {/* Glossy Pawn Head */}
                     <circle
                       cx="32"
-                      cy="30"
-                      r="24"
-                      fill={meta.hex}
-                      stroke="#FFF9EC"
-                      strokeWidth="3.5"
+                      cy="21"
+                      r="14.5"
+                      fill={palette.fill}
+                      stroke="#0F172A"
+                      strokeWidth="2.4"
                     />
-                    <circle
-                      cx="32"
-                      cy="30"
-                      r="14"
-                      fill={meta.lightHex}
-                      opacity={0.92}
+                    {/* Specular Shine Highlight */}
+                    <ellipse
+                      cx="27"
+                      cy="16"
+                      rx="4.8"
+                      ry="3.2"
+                      transform="rotate(-25 27 16)"
+                      fill={palette.light}
+                      opacity={0.9}
                     />
-                    <circle cx="32" cy="30" r="8" fill={meta.hex} />
                   </svg>
 
                   {/* Quick number hint (1-4) on movable tokens */}
                   {isMovable && (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#1C120D] font-mono text-[10px] font-bold text-[#F7E3A1] ring-1 ring-[#E5B94C]"
+                      className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#0A1942] font-mono text-[10px] font-bold text-[#FFE074] ring-1 ring-[#F5C542]"
                     >
                       {token.id + 1}
                     </span>

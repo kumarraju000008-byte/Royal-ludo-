@@ -74,31 +74,24 @@ export function TactileDice({
       {interactive && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute -inset-1.5 rounded-[20px] border-2 opacity-75 transition-opacity group-hover:opacity-100"
-          style={{ borderColor: accent.ringHex }}
+          className="pointer-events-none absolute -inset-1.5 rounded-[18px] border-2 border-[#FFE074] opacity-95 shadow-[0_0_12px_rgba(255,224,116,0.65)] transition-opacity"
         />
       )}
 
-      {/* Ivory dice body */}
+      {/* Crisp white arcade dice body */}
       <div
-        className={`relative flex h-full w-full items-center justify-center rounded-2xl border border-[#D4C3A3] bg-gradient-to-br from-[#FFFDF7] via-[#F7EFE0] to-[#E5D7BC] shadow-[0_8px_18px_rgba(0,0,0,0.45),inset_0_2px_3px_rgba(255,255,255,0.9),inset_0_-3px_6px_rgba(145,120,82,0.28)] ${
+        className={`relative flex h-full w-full items-center justify-center rounded-xl border-2 border-[#CBD5E1] bg-gradient-to-br from-[#FFFFFF] via-[#F8FAFC] to-[#E2E8F0] shadow-[0_6px_14px_rgba(0,0,0,0.45),inset_0_2px_2px_rgba(255,255,255,0.95)] ${
           isRolling ? 'animate-dice-tumble' : ''
         }`}
       >
-        <svg viewBox="0 0 100 100" className="h-full w-full p-2.5" aria-hidden="true">
+        <svg viewBox="0 0 100 100" className="h-full w-full p-2" aria-hidden="true">
           {pips.map(([cx, cy], idx) => (
             <g key={idx}>
               <circle
                 cx={cx}
                 cy={cy}
-                r={value === 1 ? 11.5 : 8.5}
-                fill={value === 1 ? '#B82828' : '#231812'}
-              />
-              <circle
-                cx={cx - 1.8}
-                cy={cy - 1.8}
-                r={value === 1 ? 2.5 : 1.8}
-                fill="rgba(255,255,255,0.22)"
+                r={value === 1 ? 12 : 9}
+                fill={value === 1 ? '#DC2626' : '#0F172A'}
               />
             </g>
           ))}

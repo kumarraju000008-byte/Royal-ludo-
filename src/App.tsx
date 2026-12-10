@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';
-import { MessageSquare, Mic, Music, Pause, Volume2, VolumeX } from 'lucide-react';
+import { Menu, MessageSquare, Mic, Music, Pause, Volume2, VolumeX } from 'lucide-react';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PauseModal, VictoryModal } from './components/GameModals';
@@ -257,7 +257,7 @@ export default function App() {
   useEffect(() => {
     const handleUnlock = () => {
       bgMusic.unlock();
-      soundFx.unlock();
+      soundFx.unlock(true);
     };
     window.addEventListener('pointerdown', handleUnlock, { once: true });
     window.addEventListener('keydown', handleUnlock, { once: true });
@@ -360,7 +360,12 @@ export default function App() {
         if (match.status === 'playing') {
           setOnlineLobbyOpen(false);
           setWinnerColor(null);
-          setGameScreen('PLAYING');
+          setGameScreen((prev) => {
+            if (prev !== 'PLAYING') {
+              soundFx.playGameStart();
+            }
+            return 'PLAYING';
+          });
 
           const activeSeatEntry = match.seats[match.currentPlayer];
           const localControlsTurn =
@@ -435,6 +440,9 @@ export default function App() {
       setCaptureBursts([]);
       setWinnerColor(null);
       setStandings([]);
+      soundFx.unlock(false);
+      bgMusic.unlock();
+      soundFx.playGameStart();
       setEventFeed([`ऑफलाइन मैच शुरू · ${effectiveColors.length} खिलाड़ी`]);
       setStatusMessage(`${firstName} की बारी — पासा घुमाएं`);
       setGameScreen('PLAYING');
@@ -1069,39 +1077,44 @@ export default function App() {
           voicePeerCount={voicePeerCount}
         />
       ) : (
-        <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-[#160F0B]">
-          {/* Rosewood Tabletop Backdrop */}
-          <img
-            src="/src/assets/images/ludo_tabletop_wood_1796784511310.jpg"
-            alt=""
+        <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-gradient-to-b from-[#193A8B] via-[#112A66] to-[#09183E]">
+          {/* Navy Polka-Dot Arcade Backdrop */}
+          <svg
             aria-hidden="true"
-            referrerPolicy="no-referrer"
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-50"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-radial from-transparent via-[#140D09]/55 to-[#0D0805]/85"
-          />
+            className="pointer-events-none absolute inset-0 h-full w-full opacity-40"
+          >
+            <defs>
+              <pattern
+                id="arena-polka-dots"
+                width="34"
+                height="34"
+                patternUnits="userSpaceOnUse"
+              >
+                <circle cx="17" cy="17" r="7" fill="#0B1E4E" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#arena-polka-dots)" />
+          </svg>
 
-          {/* Minimal Perimeter Top Strip */}
-          <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-3 px-4 sm:px-8">
-            <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-              <svg viewBox="0 0 64 64" className="h-7 w-7 shrink-0" aria-hidden="true">
-                <rect x="4" y="4" width="56" height="56" rx="12" fill="#2A1C15" stroke="#E5B94C" strokeWidth="3" />
-                <polygon points="14,14 32,32 14,50" fill="#C83232" />
-                <polygon points="14,14 50,14 32,32" fill="#1F8A4C" />
-                <polygon points="50,14 50,50 32,32" fill="#D99B16" />
-                <polygon points="14,50 50,50 32,32" fill="#2463B8" />
-                <circle cx="32" cy="32" r="7" fill="#FAF4E6" />
+          {/* Compact Perimeter Top Strip */}
+          <header className="relative z-20 flex h-11 shrink-0 items-center justify-between gap-2 px-3 sm:h-14 sm:px-8">
+            <div className="flex items-center gap-2 whitespace-nowrap shrink-0">
+              <svg viewBox="0 0 64 64" className="h-6 w-6 sm:h-7 sm:w-7 shrink-0" aria-hidden="true">
+                <rect x="4" y="4" width="56" height="56" rx="12" fill="#0E2E73" stroke="#F5C542" strokeWidth="3" />
+                <polygon points="14,14 32,32 14,50" fill="#E11D48" />
+                <polygon points="14,14 50,14 32,32" fill="#16A34A" />
+                <polygon points="50,14 50,50 32,32" fill="#FACC15" />
+                <polygon points="14,50 50,50 32,32" fill="#0284C7" />
+                <circle cx="32" cy="32" r="7" fill="#FFFFFF" />
               </svg>
               <div className="flex flex-col leading-none">
                 <span
                   style={{ fontFamily: 'var(--font-display)' }}
-                  className="text-base sm:text-lg font-bold tracking-tight text-[#FAF4E6]"
+                  className="text-sm sm:text-lg font-bold tracking-tight text-white"
                 >
                   रॉयल लूडो
                 </span>
-                <span className="text-[10px] font-mono text-[#D5C3A5]">
+                <span className="text-[9px] sm:text-[10px] font-mono text-[#BFDBFE]">
                   {playMode === 'online' && activeOnlineMatchId
                     ? `ऑनलाइन · ${activeOnlineMatchId}`
                     : 'ऑफलाइन मैच'}
@@ -1109,32 +1122,33 @@ export default function App() {
               </div>
             </div>
 
-            {/* Live Turn Readout (Unboxed Text) */}
-            <div className="hidden min-w-0 items-center gap-2 text-sm text-[#EADBC0] md:flex">
+            {/* Live Turn Readout */}
+            <div className="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm text-[#E0EEFF]">
               <span
                 aria-hidden="true"
-                className="h-3 w-3 shrink-0 rounded-full border border-[#FAF4E6]"
+                className="h-2.5 w-2.5 shrink-0 rounded-full border border-white"
                 style={{ backgroundColor: currentMeta.hex }}
               />
-              <span className="truncate font-medium">{statusMessage}</span>
+              <span className="truncate font-semibold">{statusMessage}</span>
             </div>
 
-            {/* Utility Controls */}
+            {/* Desktop Utility Controls (mobile uses bottom toolbar) */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <PWAInstallButton compact />
               <button
                 type="button"
                 onClick={() => setChatOpen(true)}
                 aria-label="वॉइस और लाइव चैट खोलें"
-                className={`flex h-10 items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0 ${
+                className={`hidden h-10 items-center gap-1.5 rounded-xl border-2 px-3 text-xs font-bold transition-colors lg:flex whitespace-nowrap shrink-0 ${
                   voiceActive
-                    ? 'border-[#E5B94C] bg-[#362417] text-[#F6D57A]'
-                    : 'border-[#E5B94C]/35 bg-[#241913]/90 text-[#F6D57A] hover:border-[#E5B94C]'
+                    ? 'border-[#FFE074] bg-[#1D7A4A] text-white'
+                    : 'border-[#F5C542]/65 bg-[#0C245B]/95 text-[#FFE074] hover:border-[#F5C542]'
                 }`}
               >
                 {voiceActive ? (
-                  <Mic className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
+                  <Mic className="h-3.5 w-3.5 text-[#FFE074]" aria-hidden="true" />
                 ) : (
-                  <MessageSquare className="h-3.5 w-3.5 text-[#E5B94C]" aria-hidden="true" />
+                  <MessageSquare className="h-3.5 w-3.5 text-[#FFE074]" aria-hidden="true" />
                 )}
                 <span>
                   {voiceActive
@@ -1144,15 +1158,14 @@ export default function App() {
                     : 'चैट'}
                 </span>
               </button>
-              <PWAInstallButton compact />
               <button
                 type="button"
                 onClick={() => setMusicEnabled((prev) => !prev)}
                 aria-label={musicEnabled ? 'संगीत बंद करें' : 'संगीत चालू करें'}
-                className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-[#E5B94C] ${
+                className={`hidden h-10 w-10 items-center justify-center rounded-xl border-2 transition-colors lg:flex ${
                   musicEnabled
-                    ? 'border-[#E5B94C]/45 bg-[#2A1D15]/95 text-[#E5B94C] hover:border-[#E5B94C]'
-                    : 'border-[#E5B94C]/20 bg-[#241913]/90 text-[#8F7C61] hover:border-[#E5B94C]/50'
+                    ? 'border-[#F5C542]/65 bg-[#0C245B]/95 text-[#FFE074]'
+                    : 'border-white/20 bg-[#081A45]/90 text-white/55'
                 }`}
               >
                 <Music className="h-4 w-4" aria-hidden="true" />
@@ -1161,9 +1174,9 @@ export default function App() {
                 type="button"
                 onClick={() => setMuted((m) => !m)}
                 aria-label={muted ? 'Unmute sound' : 'Mute sound'}
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E5B94C]/25 bg-[#241913]/90 text-[#F5EAD3] transition-colors hover:border-[#E5B94C]/60 focus-visible:outline-2 focus-visible:outline-[#E5B94C]"
+                className="hidden h-10 w-10 items-center justify-center rounded-xl border-2 border-[#F5C542]/50 bg-[#0C245B]/95 text-[#FFE074] transition-colors lg:flex"
               >
-                {muted ? <VolumeX className="h-4 w-4 text-[#CBB99C]" /> : <Volume2 className="h-4 w-4 text-[#E5B94C]" />}
+                {muted ? <VolumeX className="h-4 w-4 text-white/60" /> : <Volume2 className="h-4 w-4" />}
               </button>
               <button
                 type="button"
@@ -1172,67 +1185,95 @@ export default function App() {
                   setGameScreen('PAUSED');
                 }}
                 aria-label="मैच मेन्यू"
-                className="flex h-10 items-center gap-1.5 rounded-lg border border-[#E5B94C]/25 bg-[#241913]/90 px-2.5 sm:px-3 text-xs font-semibold text-[#F5EAD3] transition-colors hover:border-[#E5B94C]/60 focus-visible:outline-2 focus-visible:outline-[#E5B94C] whitespace-nowrap shrink-0"
+                className="hidden h-10 items-center gap-1.5 rounded-xl border-2 border-[#F5C542]/50 bg-[#0C245B]/95 px-3 text-xs font-bold text-white transition-colors hover:border-[#F5C542] lg:flex whitespace-nowrap shrink-0"
               >
                 <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">{playMode === 'online' ? 'मेन्यू' : 'रोकें'}</span>
+                <span>{playMode === 'online' ? 'मेन्यू' : 'रोकें'}</span>
               </button>
             </div>
           </header>
 
           {/* Main Arena */}
-          <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col items-center justify-between gap-2 px-1.5 pb-2 sm:px-4 sm:pb-4 lg:grid lg:grid-cols-[268px_minmax(0,1fr)_268px] lg:items-stretch lg:gap-5 lg:px-6 lg:pb-5">
-            {/* Mobile Top Corner Row (Red Top-Left, Green Top-Right) */}
-            <div className="grid w-full max-w-[600px] grid-cols-2 gap-2 lg:hidden">
+          <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col items-center justify-center gap-1.5 px-1.5 pb-1 sm:px-4 sm:pb-3 lg:grid lg:grid-cols-[268px_minmax(0,1fr)_268px] lg:items-stretch lg:gap-5 lg:px-6 lg:pb-5">
+            {/* Mobile Top Corner Pods (Red Top-Left, Green Top-Right) */}
+            <div className="flex w-full max-w-[min(65dvh,98vw,780px)] items-end justify-between gap-2 lg:hidden">
               {[redSeat, greenSeat].map((seat, slotIdx) => {
                 if (!seat) {
-                  return <div key={`top-empty-${slotIdx}`} aria-hidden="true" />;
+                  return <div key={`top-empty-${slotIdx}`} className="h-12 w-12" aria-hidden="true" />;
                 }
                 const meta = PLAYER_META[seat.color];
                 const isTurn = seat.color === currentPlayer;
+                const isRight = slotIdx === 1;
                 const homeCount = tokens[seat.color].filter((t) => t.progress === 56).length;
                 const seatAvatarCard = getSeatAvatarCard(seat.color);
+
+                const avatarBadge = (
+                  <div
+                    className={`flex items-center gap-2 rounded-xl border-2 p-1 transition-all ${
+                      isRight ? 'flex-row-reverse text-right' : 'flex-row text-left'
+                    } ${
+                      isTurn
+                        ? 'border-[#FFE074] bg-[#173B8F] shadow-[0_0_16px_rgba(255,224,116,0.4)]'
+                        : 'border-white/25 bg-[#0C2258]/90 opacity-90'
+                    }`}
+                  >
+                    <div
+                      className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 bg-white"
+                      style={{ borderColor: meta.hex }}
+                    >
+                      {seatAvatarCard ? (
+                        <PlayerAvatar card={seatAvatarCard} borderColor={meta.hex} size="md" />
+                      ) : (
+                        <span
+                          className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-black text-white shadow"
+                          style={{ backgroundColor: meta.hex }}
+                        >
+                          {(seat.name.trim() || meta.defaultName).slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 max-w-[82px]">
+                      <span className="block truncate text-[11px] font-extrabold text-white">
+                        {seat.name.trim() || meta.defaultName}
+                      </span>
+                      <span className="block font-mono text-[9px] font-bold text-[#FFE074] tabular-nums">
+                        {isTurn ? turnPhaseLabel : `घर ${homeCount}/4`}
+                      </span>
+                    </div>
+                  </div>
+                );
+
+                const diceNode = isTurn ? (
+                  <TactileDice
+                    size="sm"
+                    value={diceValue}
+                    isRolling={turnPhase === 'ROLLING'}
+                    canRoll={
+                      gameScreen === 'PLAYING' &&
+                      canHumanInteractTurn &&
+                      turnPhase === 'AWAIT_ROLL'
+                    }
+                    activeColor={currentPlayer}
+                    onRoll={handleRollDice}
+                    disabled={!canHumanInteractTurn}
+                  />
+                ) : null;
+
                 return (
                   <div
                     key={seat.color}
-                    className={`flex min-h-[62px] items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 transition-colors ${
-                      isTurn
-                        ? 'border-[#E5B94C] bg-[#2D1F18] text-[#FAF4E6] shadow-[0_6px_18px_rgba(229,185,76,0.22)]'
-                        : 'border-white/10 bg-[#211712]/85 text-[#C5B193]'
-                    }`}
+                    className={`flex items-center gap-2 ${isRight ? 'flex-row' : 'flex-row'}`}
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        {seatAvatarCard ? (
-                          <PlayerAvatar card={seatAvatarCard} borderColor={meta.hex} size="xs" />
-                        ) : (
-                          <span
-                            className="h-3 w-3 shrink-0 rounded-full border border-[#FAF4E6]/80"
-                            style={{ backgroundColor: meta.hex }}
-                          />
-                        )}
-                        <span className="truncate text-xs font-bold">
-                          {seat.name.trim() || meta.defaultName}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 font-mono text-[10px] text-[#E5B94C]/90 tabular-nums">
-                        {isTurn ? turnPhaseLabel : `घर ${homeCount}/4`}
-                      </p>
-                    </div>
-                    {isTurn && (
-                      <TactileDice
-                        size="sm"
-                        value={diceValue}
-                        isRolling={turnPhase === 'ROLLING'}
-                        canRoll={
-                          gameScreen === 'PLAYING' &&
-                          canHumanInteractTurn &&
-                          turnPhase === 'AWAIT_ROLL'
-                        }
-                        activeColor={currentPlayer}
-                        onRoll={handleRollDice}
-                        disabled={!canHumanInteractTurn}
-                      />
+                    {isRight ? (
+                      <>
+                        {diceNode}
+                        {avatarBadge}
+                      </>
+                    ) : (
+                      <>
+                        {avatarBadge}
+                        {diceNode}
+                      </>
                     )}
                   </div>
                 );
@@ -1274,7 +1315,7 @@ export default function App() {
                                 turnPhase !== 'AWAIT_ROLL'
                               }
                               onClick={handleRollDice}
-                              className="h-9 w-full rounded-lg bg-[#E5B94C] px-2.5 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70]"
+                              className="h-9 w-full rounded-lg bg-[#F5C542] px-2.5 text-xs font-bold text-[#141108] transition-colors hover:bg-[#FFE074] disabled:cursor-not-allowed disabled:bg-[#193372] disabled:text-[#93C5FD]"
                             >
                               {turnPhase === 'ROLLING'
                                 ? 'घूम रहा...'
@@ -1286,7 +1327,7 @@ export default function App() {
                                 ? 'पासा घुमाएं'
                                 : 'प्रतीक्षा...'}
                             </button>
-                            <p className="font-mono text-[10px] text-[#C5B193] tabular-nums">
+                            <p className="font-mono text-[10px] text-[#BFDBFE] tabular-nums">
                               अंक: {diceValue}
                               {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
                             </p>
@@ -1298,13 +1339,13 @@ export default function App() {
                 )}
               </div>
 
-              <div className="flex flex-col gap-1.5 rounded-xl border border-[#E5B94C]/15 bg-[#1D140F]/85 p-3">
-                <span className="text-xs font-semibold text-[#CBB99C]">हाल की चालें</span>
-                <div className="flex flex-col gap-1 text-xs text-[#A8967B]">
+              <div className="flex flex-col gap-1.5 rounded-2xl border border-white/15 bg-[#0C2154]/90 p-3">
+                <span className="text-xs font-bold text-[#FFE074]">हाल की चालें</span>
+                <div className="flex flex-col gap-1 text-xs text-[#BFDBFE]">
                   {eventFeed.map((item, idx) => (
                     <p
                       key={`${idx}-${item}`}
-                      className={idx === 0 ? 'font-medium text-[#EFE2C8]' : 'opacity-75'}
+                      className={idx === 0 ? 'font-semibold text-white' : 'opacity-75'}
                     >
                       {item}
                     </p>
@@ -1345,7 +1386,7 @@ export default function App() {
                                 turnPhase !== 'AWAIT_ROLL'
                               }
                               onClick={handleRollDice}
-                              className="h-9 w-full rounded-lg bg-[#E5B94C] px-2.5 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70]"
+                              className="h-9 w-full rounded-lg bg-[#F5C542] px-2.5 text-xs font-bold text-[#141108] transition-colors hover:bg-[#FFE074] disabled:cursor-not-allowed disabled:bg-[#193372] disabled:text-[#93C5FD]"
                             >
                               {turnPhase === 'ROLLING'
                                 ? 'घूम रहा...'
@@ -1357,7 +1398,7 @@ export default function App() {
                                 ? 'पासा घुमाएं'
                                 : 'प्रतीक्षा...'}
                             </button>
-                            <p className="font-mono text-[10px] text-[#C5B193] tabular-nums">
+                            <p className="font-mono text-[10px] text-[#BFDBFE] tabular-nums">
                               अंक: {diceValue}
                               {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
                             </p>
@@ -1371,7 +1412,7 @@ export default function App() {
             </aside>
 
             {/* Center Unobstructed 15x15 Ludo Board */}
-            <section className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-1.5">
+            <section className="flex min-h-0 w-full flex-col items-center justify-center lg:flex-1">
               <LudoBoard
                 seats={seats}
                 tokens={tokens}
@@ -1383,9 +1424,6 @@ export default function App() {
                 onSelectToken={handleSelectToken}
                 captureBursts={captureBursts}
               />
-              <p className="truncate max-w-[92vw] text-center text-[11px] font-medium text-[#EADBC0] lg:hidden">
-                {statusMessage}
-              </p>
             </section>
 
             {/* Desktop Right Column (Green Top-Right, Yellow Bottom-Right) */}
@@ -1423,7 +1461,7 @@ export default function App() {
                                 turnPhase !== 'AWAIT_ROLL'
                               }
                               onClick={handleRollDice}
-                              className="h-9 w-full rounded-lg bg-[#E5B94C] px-2.5 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70]"
+                              className="h-9 w-full rounded-lg bg-[#F5C542] px-2.5 text-xs font-bold text-[#141108] transition-colors hover:bg-[#FFE074] disabled:cursor-not-allowed disabled:bg-[#193372] disabled:text-[#93C5FD]"
                             >
                               {turnPhase === 'ROLLING'
                                 ? 'घूम रहा...'
@@ -1435,7 +1473,7 @@ export default function App() {
                                 ? 'पासा घुमाएं'
                                 : 'प्रतीक्षा...'}
                             </button>
-                            <p className="font-mono text-[10px] text-[#C5B193] tabular-nums">
+                            <p className="font-mono text-[10px] text-[#BFDBFE] tabular-nums">
                               अंक: {diceValue}
                               {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
                             </p>
@@ -1480,7 +1518,7 @@ export default function App() {
                                 turnPhase !== 'AWAIT_ROLL'
                               }
                               onClick={handleRollDice}
-                              className="h-9 w-full rounded-lg bg-[#E5B94C] px-2.5 text-xs font-bold text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:cursor-not-allowed disabled:bg-[#3A2B22] disabled:text-[#9D8A70]"
+                              className="h-9 w-full rounded-lg bg-[#F5C542] px-2.5 text-xs font-bold text-[#141108] transition-colors hover:bg-[#FFE074] disabled:cursor-not-allowed disabled:bg-[#193372] disabled:text-[#93C5FD]"
                             >
                               {turnPhase === 'ROLLING'
                                 ? 'घूम रहा...'
@@ -1492,7 +1530,7 @@ export default function App() {
                                 ? 'पासा घुमाएं'
                                 : 'प्रतीक्षा...'}
                             </button>
-                            <p className="font-mono text-[10px] text-[#C5B193] tabular-nums">
+                            <p className="font-mono text-[10px] text-[#BFDBFE] tabular-nums">
                               अंक: {diceValue}
                               {consecutiveSixes > 0 ? ` · 6: ${consecutiveSixes}/3` : ''}
                             </p>
@@ -1505,63 +1543,157 @@ export default function App() {
               </div>
             </aside>
 
-            {/* Mobile Bottom Corner Row (Blue Bottom-Left, Yellow Bottom-Right) */}
-            <div className="grid w-full max-w-[600px] grid-cols-2 gap-2 lg:hidden">
+            {/* Mobile Bottom Corner Pods (Blue Bottom-Left, Yellow Bottom-Right) */}
+            <div className="flex w-full max-w-[min(65dvh,98vw,780px)] items-start justify-between gap-2 lg:hidden">
               {[blueSeat, yellowSeat].map((seat, slotIdx) => {
                 if (!seat) {
-                  return <div key={`bot-empty-${slotIdx}`} aria-hidden="true" />;
+                  return <div key={`bot-empty-${slotIdx}`} className="h-12 w-12" aria-hidden="true" />;
                 }
                 const meta = PLAYER_META[seat.color];
                 const isTurn = seat.color === currentPlayer;
+                const isRight = slotIdx === 1;
                 const homeCount = tokens[seat.color].filter((t) => t.progress === 56).length;
                 const seatAvatarCard = getSeatAvatarCard(seat.color);
-                return (
+
+                const avatarBadge = (
                   <div
-                    key={seat.color}
-                    className={`flex min-h-[62px] items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 transition-colors ${
+                    className={`flex items-center gap-2 rounded-xl border-2 p-1 transition-all ${
+                      isRight ? 'flex-row-reverse text-right' : 'flex-row text-left'
+                    } ${
                       isTurn
-                        ? 'border-[#E5B94C] bg-[#2D1F18] text-[#FAF4E6] shadow-[0_6px_18px_rgba(229,185,76,0.22)]'
-                        : 'border-white/10 bg-[#211712]/85 text-[#C5B193]'
+                        ? 'border-[#FFE074] bg-[#173B8F] shadow-[0_0_16px_rgba(255,224,116,0.4)]'
+                        : 'border-white/25 bg-[#0C2258]/90 opacity-90'
                     }`}
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        {seatAvatarCard ? (
-                          <PlayerAvatar card={seatAvatarCard} borderColor={meta.hex} size="xs" />
-                        ) : (
-                          <span
-                            className="h-3 w-3 shrink-0 rounded-full border border-[#FAF4E6]/80"
-                            style={{ backgroundColor: meta.hex }}
-                          />
-                        )}
-                        <span className="truncate text-xs font-bold">
-                          {seat.name.trim() || meta.defaultName}
+                    <div
+                      className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 bg-white"
+                      style={{ borderColor: meta.hex }}
+                    >
+                      {seatAvatarCard ? (
+                        <PlayerAvatar card={seatAvatarCard} borderColor={meta.hex} size="md" />
+                      ) : (
+                        <span
+                          className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-black text-white shadow"
+                          style={{ backgroundColor: meta.hex }}
+                        >
+                          {(seat.name.trim() || meta.defaultName).slice(0, 1).toUpperCase()}
                         </span>
-                      </div>
-                      <p className="mt-0.5 font-mono text-[10px] text-[#E5B94C]/90 tabular-nums">
-                        {isTurn ? turnPhaseLabel : `घर ${homeCount}/4`}
-                      </p>
+                      )}
                     </div>
-                    {isTurn && (
-                      <TactileDice
-                        size="sm"
-                        value={diceValue}
-                        isRolling={turnPhase === 'ROLLING'}
-                        canRoll={
-                          gameScreen === 'PLAYING' &&
-                          canHumanInteractTurn &&
-                          turnPhase === 'AWAIT_ROLL'
-                        }
-                        activeColor={currentPlayer}
-                        onRoll={handleRollDice}
-                        disabled={!canHumanInteractTurn}
-                      />
+                    <div className="min-w-0 max-w-[82px]">
+                      <span className="block truncate text-[11px] font-extrabold text-white">
+                        {seat.name.trim() || meta.defaultName}
+                      </span>
+                      <span className="block font-mono text-[9px] font-bold text-[#FFE074] tabular-nums">
+                        {isTurn ? turnPhaseLabel : `घर ${homeCount}/4`}
+                      </span>
+                    </div>
+                  </div>
+                );
+
+                const diceNode = isTurn ? (
+                  <TactileDice
+                    size="sm"
+                    value={diceValue}
+                    isRolling={turnPhase === 'ROLLING'}
+                    canRoll={
+                      gameScreen === 'PLAYING' &&
+                      canHumanInteractTurn &&
+                      turnPhase === 'AWAIT_ROLL'
+                    }
+                    activeColor={currentPlayer}
+                    onRoll={handleRollDice}
+                    disabled={!canHumanInteractTurn}
+                  />
+                ) : null;
+
+                return (
+                  <div key={seat.color} className="flex items-center gap-2">
+                    {isRight ? (
+                      <>
+                        {diceNode}
+                        {avatarBadge}
+                      </>
+                    ) : (
+                      <>
+                        {avatarBadge}
+                        {diceNode}
+                      </>
                     )}
                   </div>
                 );
               })}
             </div>
           </main>
+
+          {/* Mobile Bottom Arcade Controls Bar */}
+          <footer className="relative z-20 flex h-12 w-full shrink-0 items-center justify-between border-t border-white/15 bg-[#081538]/95 px-3 lg:hidden">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setChatOpen(true)}
+                aria-label="चैट खोलें"
+                className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-[#112A66] text-[#FFE074]"
+              >
+                <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                {unreadChatCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#E11D48] px-1 text-[9px] font-bold text-white">
+                    {unreadChatCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setChatOpen(true)}
+                aria-label="वॉइस चैट खोलें"
+                className={`flex h-9 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold ${
+                  voiceActive
+                    ? 'border-[#FFE074] bg-[#16A34A] text-white'
+                    : 'border-white/20 bg-[#112A66] text-[#FFE074]'
+                }`}
+              >
+                <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{voiceActive ? voicePeerCount : 'वॉइस'}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMusicEnabled((prev) => !prev)}
+                aria-label={musicEnabled ? 'संगीत बंद करें' : 'संगीत चालू करें'}
+                className={`flex h-9 w-9 items-center justify-center rounded-lg border ${
+                  musicEnabled
+                    ? 'border-[#F5C542]/70 bg-[#112A66] text-[#FFE074]'
+                    : 'border-white/15 bg-[#0B1D4A] text-white/50'
+                }`}
+              >
+                <Music className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMuted((m) => !m)}
+                aria-label={muted ? 'आवाज़ चालू करें' : 'आवाज़ बंद करें'}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-[#112A66] text-[#FFE074]"
+              >
+                {muted ? <VolumeX className="h-4 w-4 text-white/60" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (playMode === 'offline') clearAllTimers();
+                  setGameScreen('PAUSED');
+                }}
+                aria-label="मैच मेन्यू खोलें"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/25 bg-[#112A66] text-white"
+              >
+                <Menu className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </footer>
 
           {/* Modals */}
           {gameScreen === 'PAUSED' && (

@@ -35,10 +35,10 @@ export function PlayerSeatCard({
 
   return (
     <div
-      className={`flex flex-col gap-2.5 rounded-xl border p-3.5 transition-transform duration-150 ${
+      className={`flex flex-col gap-2.5 rounded-2xl border-2 p-3.5 transition-transform duration-150 ${
         isCurrentTurn
-          ? 'border-[#E5B94C] bg-[#2D1F18] shadow-[0_8px_24px_rgba(0,0,0,0.45)]'
-          : 'border-[#E5B94C]/15 bg-[#211712]/90 opacity-85'
+          ? 'border-[#F5C542] bg-[#13337A] shadow-[0_10px_26px_rgba(0,0,0,0.45)]'
+          : 'border-white/15 bg-[#0C2154]/90 opacity-85'
       }`}
     >
       {/* Top Row: Avatar/Token Emblem + Name + Seat Kind */}
@@ -49,23 +49,23 @@ export function PlayerSeatCard({
           ) : (
             <span
               aria-hidden="true"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[#FAF4E6]"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 border-white"
               style={{ backgroundColor: meta.hex }}
             >
-              <span className="h-2 w-2 rounded-full bg-[#FAF4E6]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-white" />
             </span>
           )}
           <div className="min-w-0">
-            <span className="block truncate text-sm font-semibold text-[#FAF4E6]">
+            <span className="block truncate text-sm font-bold text-white">
               {seat.name.trim() || meta.defaultName}
             </span>
             {genderLabel && (
-              <span className="block text-[10px] text-[#C5B193]">{genderLabel}</span>
+              <span className="block text-[10px] text-[#BFDBFE]">{genderLabel}</span>
             )}
           </div>
         </div>
 
-        <span className="flex shrink-0 items-center gap-1 text-xs text-[#C7B497]">
+        <span className="flex shrink-0 items-center gap-1 text-xs text-[#BFDBFE]">
           {seat.type === 'bot' ? (
             <>
               <Bot className="h-3.5 w-3.5" aria-hidden="true" />
@@ -83,17 +83,17 @@ export function PlayerSeatCard({
       {/* Explicit Non-Hue Status Line + 4 Token Pips */}
       <div className="flex items-center justify-between gap-2">
         {stats.finishedOrder !== null ? (
-          <span className="flex items-center gap-1 text-xs font-semibold text-[#E5B94C]">
+          <span className="flex items-center gap-1 text-xs font-semibold text-[#FFE074]">
             <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Finished #{stats.finishedOrder}</span>
           </span>
         ) : (
           <span
-            className={`text-xs font-medium ${
-              isCurrentTurn ? 'text-[#E5B94C]' : 'text-[#9F8C72]'
+            className={`text-xs font-bold ${
+              isCurrentTurn ? 'text-[#FFE074]' : 'text-[#93C5FD]'
             }`}
           >
-            {isCurrentTurn ? turnPhaseLabel : 'Waiting'}
+            {isCurrentTurn ? turnPhaseLabel : 'प्रतीक्षा'}
           </span>
         )}
 
@@ -112,7 +112,7 @@ export function PlayerSeatCard({
                 style={{
                   borderColor: meta.ringHex,
                   backgroundColor: isHome
-                    ? '#E5B94C'
+                    ? '#F5C542'
                     : isOut
                     ? meta.hex
                     : 'transparent',
@@ -125,18 +125,18 @@ export function PlayerSeatCard({
 
       {/* Active Turn Dice Slot (Moves to Active Player) */}
       {isCurrentTurn && diceSlot && (
-        <div className="border-t border-[#E5B94C]/25 pt-2.5">
+        <div className="border-t border-[#F5C542]/30 pt-2.5">
           {diceSlot}
         </div>
       )}
 
       {/* Clean Unboxed Tabular Stats */}
-      <div className="flex items-center gap-2 border-t border-white/8 pt-2 font-mono text-[11px] text-[#B8A58A] tabular-nums">
-        <span>Home {homeCount}/4</span>
+      <div className="flex items-center gap-2 border-t border-white/10 pt-2 font-mono text-[11px] text-[#BFDBFE] tabular-nums">
+        <span>घर {homeCount}/4</span>
         <span aria-hidden="true">·</span>
-        <span>Out {activeCount}</span>
+        <span>बाहर {activeCount}</span>
         <span aria-hidden="true">·</span>
-        <span>Cuts {stats.captures}</span>
+        <span>काटे {stats.captures}</span>
       </div>
     </div>
   );
