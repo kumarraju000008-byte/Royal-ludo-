@@ -15,6 +15,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from '../firebase';
+import { pickAiPersonas } from './aiPersonas';
 import {
   PLAYER_META,
   PLAYER_ORDER,
@@ -397,23 +398,40 @@ export async function findOrCreateQuickMatch(options: {
 
 export async function hostStartMatchWithBots(options: {
   match: OnlineMatchData;
+  formatJoinedActionText?: (names: string) => string;
 }): Promise<void> {
-  const { match } = options;
+  const { match, formatJoinedActionText } = options;
   const nextSeats: Record<PlayerColor, OnlineSeatEntry> = { ...match.seats };
-  let botNum = 1;
+  const existingNames = match.seatOrder
+    .map((color) => nextSeats[color])
+    .filter((entry) => Boolean(entry && entry.active && entry.uid))
+    .map((entry) => entry.name);
 
-  for (const color of match.seatOrder) {
+  const openColors = match.seatOrder.filter((color) => {
     const current = nextSeats[color];
-    if (!current || !current.active || !current.uid) {
-      nextSeats[color] = {
-        uid: '',
-        name: `बॉट ${botNum}`,
-        isBot: true,
-        active: true,
-      };
-      botNum += 1;
-    }
-  }
+    return !current || !current.active || !current.uid;
+  });
+
+  const aiPersonas = pickAiPersonas(openColors.length, existingNames);
+  const addedNames: string[] = [];
+
+  openColors.forEach((color, idx) => {
+    const persona = aiPersonas[idx];
+    nextSeats[color] = {
+      uid: persona.uid,
+      name: persona.displayName,
+      isBot: true,
+      active: true,
+    };
+    addedNames.push(persona.displayName);
+  });
+
+  const actionSummary =
+    addedNames.length > 0 && formatJoinedActionText
+      ? formatJoinedActionText(addedNames.join(', '))
+      : addedNames.length > 0
+      ? `${addedNames.join(', ')} जुड़ गए — मैच शुरू!`
+      : 'मैच शुरू हुआ!';
 
   try {
     await updateDoc(doc(db, 'matches', match.matchId), {
@@ -421,7 +439,7 @@ export async function hostStartMatchWithBots(options: {
       status: 'playing',
       currentPlayer: match.seatOrder[0],
       turnPhase: 'AWAIT_ROLL',
-      lastActionText: 'होस्ट ने गेम शुरू किया',
+      lastActionText: actionSummary.slice(0, 140),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {

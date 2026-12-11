@@ -55,6 +55,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           navigateFallbackDenylist: [
+            /^\/api\//,
             /^\/sitemap\.xml$/,
             /^\/robots\.txt$/,
             /^\/google.*\.html$/,

@@ -44,6 +44,8 @@ import {
   googleProvider,
   handleFirestoreError,
 } from '../firebase';
+import { LocalTableMessage } from '../game/aiChatService';
+import { getAiAvatarCardByUidOrName } from '../game/aiPersonas';
 import { useLanguage } from '../game/i18n';
 import { PLAYER_META, PlayerColor } from '../game/ludoEngine';
 import {
@@ -67,6 +69,8 @@ interface ChatMessageItem {
   messageType: 'text' | 'gift';
   giftId: GiftId | 'none';
   createdAt: Timestamp | null;
+  createdAtMs: number;
+  isLocalOnly?: boolean;
 }
 
 interface OnlineChatDrawerProps {
@@ -77,13 +81,23 @@ interface OnlineChatDrawerProps {
   onVoiceStateChange?: (inVoice: boolean, peerCount: number) => void;
   preferredRoomId?: string | null;
   playerName?: string;
+  tableChatMode?: boolean;
+  localTableMessages?: LocalTableMessage[];
+  typingOpponentName?: string | null;
+  opponentChatError?: string | null;
+  onUserSentChat?: (payload: {
+    text: string;
+    messageType: 'text' | 'gift';
+    giftId: GiftId | 'none';
+    persistedToFirestore: boolean;
+  }) => void;
 }
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{3,32}$/;
 
-function formatTime(ts: Timestamp | null): string {
-  if (!ts) return 'now';
-  const d = ts.toDate();
+function formatTime(ts: Timestamp | null, fallbackMs?: number): string {
+  const d = ts ? ts.toDate() : fallbackMs ? new Date(fallbackMs) : null;
+  if (!d) return 'now';
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
@@ -104,6 +118,11 @@ export function OnlineChatDrawer({
   onVoiceStateChange,
   preferredRoomId = null,
   playerName,
+  tableChatMode = false,
+  localTableMessages = [],
+  typingOpponentName = null,
+  opponentChatError = null,
+  onUserSentChat,
 }: OnlineChatDrawerProps) {
   const { t } = useLanguage();
   const [user, setUser] = useState<FirebaseUser | null>(null);
@@ -169,10 +188,13 @@ export function OnlineChatDrawer({
     return unsubscribe;
   }, []);
 
-  // Fetch public player cards for visible chat senders
+  // Fetch public player cards for visible real human chat senders (skip local/AI IDs)
   useEffect(() => {
     if (!authReady || !user || messages.length === 0) return;
-    const uids = messages.map((m) => m.senderUid);
+    const uids = messages
+      .map((m) => m.senderUid)
+      .filter((id) => Boolean(id) && !id.startsWith('ai-') && id !== 'local-player');
+    if (uids.length === 0) return;
     let cancelled = false;
     void fetchPlayerCardsBatch(uids).then((cards) => {
       if (!cancelled) {
@@ -257,6 +279,7 @@ export function OnlineChatDrawer({
             msgType === 'gift' && CHAT_GIFTS.some((g) => g.id === rawGift)
               ? (rawGift as GiftId)
               : 'none';
+          const createdAt = (data.createdAt as Timestamp | null) ?? null;
           return {
             id: d.id,
             roomId: String(data.roomId || roomId),
@@ -266,7 +289,8 @@ export function OnlineChatDrawer({
             text: String(data.text || ''),
             messageType: msgType,
             giftId,
-            createdAt: (data.createdAt as Timestamp | null) ?? null,
+            createdAt,
+            createdAtMs: createdAt ? createdAt.toMillis() : Date.now(),
           };
         });
         const ordered = docs.reverse();
@@ -300,6 +324,28 @@ export function OnlineChatDrawer({
     return unsubscribe;
   }, [authReady, isOpen, onUnreadChange, roomId, roomReady, user]);
 
+  const showTableLocalOnly = tableChatMode && (!user || !roomReady);
+  const canSendChat = showTableLocalOnly
+    ? !sending
+    : Boolean(user && isVerifiedAuth && roomReady && !sending);
+
+  const visibleMessages: ChatMessageItem[] = [
+    ...(showTableLocalOnly ? [] : messages),
+    ...localTableMessages.map((m) => ({
+      id: m.id,
+      roomId,
+      senderUid: m.senderUid,
+      senderName: m.senderName,
+      senderColor: m.senderColor,
+      text: m.text,
+      messageType: m.messageType,
+      giftId: m.giftId,
+      createdAt: null,
+      createdAtMs: m.createdAtMs,
+      isLocalOnly: true,
+    })),
+  ].sort((a, b) => a.createdAtMs - b.createdAtMs);
+
   // Reset unread count when drawer opens and scroll to bottom
   useEffect(() => {
     if (isOpen) {
@@ -308,7 +354,7 @@ export function OnlineChatDrawer({
       onUnreadChange?.(0);
       listBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [isOpen, messages, onUnreadChange]);
+  }, [isOpen, messages, localTableMessages.length, typingOpponentName, onUnreadChange]);
 
   const handleSignIn = async () => {
     setAuthBusy(true);
@@ -408,9 +454,23 @@ export function OnlineChatDrawer({
   };
 
   const sendMessageText = async (rawText: string) => {
-    if (!user || !isVerifiedAuth || !roomReady || sending) return;
+    if (sending) return;
     const text = rawText.trim().slice(0, 240);
     if (!text) return;
+
+    if (showTableLocalOnly) {
+      setDraft('');
+      setSendError(null);
+      onUserSentChat?.({
+        text,
+        messageType: 'text',
+        giftId: 'none',
+        persistedToFirestore: false,
+      });
+      return;
+    }
+
+    if (!user || !isVerifiedAuth || !roomReady) return;
 
     setSending(true);
     setSendError(null);
@@ -427,6 +487,12 @@ export function OnlineChatDrawer({
         createdAt: serverTimestamp(),
       });
       setDraft('');
+      onUserSentChat?.({
+        text,
+        messageType: 'text',
+        giftId: 'none',
+        persistedToFirestore: true,
+      });
     } catch (err) {
       setSendError(t.chatErrSendMsg);
       handleFirestoreError(err, OperationType.CREATE, `rooms/${roomId}/messages`);
@@ -436,10 +502,25 @@ export function OnlineChatDrawer({
   };
 
   const sendGift = async (giftId: GiftId) => {
-    if (!user || !isVerifiedAuth || !roomReady || sending) return;
+    if (sending) return;
     const gift = CHAT_GIFTS.find((g) => g.id === giftId);
     if (!gift) return;
     const localizedGift = t.gifts[gift.id] || gift;
+
+    if (showTableLocalOnly) {
+      soundFx.playHomeGoal();
+      setGiftTrayOpen(false);
+      setSendError(null);
+      onUserSentChat?.({
+        text: localizedGift.caption,
+        messageType: 'gift',
+        giftId: gift.id,
+        persistedToFirestore: false,
+      });
+      return;
+    }
+
+    if (!user || !isVerifiedAuth || !roomReady) return;
 
     setSending(true);
     setSendError(null);
@@ -457,6 +538,12 @@ export function OnlineChatDrawer({
       });
       soundFx.playHomeGoal();
       setGiftTrayOpen(false);
+      onUserSentChat?.({
+        text: localizedGift.caption,
+        messageType: 'gift',
+        giftId: gift.id,
+        persistedToFirestore: true,
+      });
     } catch (err) {
       setSendError(t.chatErrSendGift);
       handleFirestoreError(err, OperationType.CREATE, `rooms/${roomId}/messages`);
@@ -507,7 +594,7 @@ export function OnlineChatDrawer({
             style={{ fontFamily: 'var(--font-display)' }}
             className="text-lg font-bold text-[#FAF4E6]"
           >
-            {t.chatDrawerTitle}
+            {showTableLocalOnly ? t.tableChatTitle : t.chatDrawerTitle}
           </h2>
         </div>
 
@@ -521,12 +608,12 @@ export function OnlineChatDrawer({
         </button>
       </div>
 
-      {/* Auth Gate */}
-      {!authReady ? (
+      {/* Auth Gate (skipped during live solo table matches so player can chat freely) */}
+      {!authReady && !tableChatMode ? (
         <div className="flex flex-1 items-center justify-center p-6 text-xs text-[#C5B193]">
           {t.connecting}
         </div>
-      ) : !user ? (
+      ) : !user && !tableChatMode ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#E5B94C]/35 bg-[#261B15]">
             <PhoneCall className="h-6 w-6 text-[#E5B94C]" aria-hidden="true" />
@@ -553,6 +640,7 @@ export function OnlineChatDrawer({
       ) : (
         <>
           {/* Signed-in User Bar, Room Controls & Voice Chat Strip */}
+          {user && (
           <div className="flex flex-col gap-2.5 border-b border-white/10 bg-[#221712] px-4 py-3">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="truncate font-semibold text-[#FAF4E6]">
@@ -705,23 +793,31 @@ export function OnlineChatDrawer({
               )}
             </div>
           </div>
+          )}
 
           {/* Messages Stream */}
           <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
-            {messages.length === 0 ? (
+            {visibleMessages.length === 0 ? (
               <p className="py-8 text-center text-xs text-[#9D8A70]">
                 {t.chatEmptyMessages}
               </p>
             ) : (
-              messages.map((msg) => {
-                const isMine = msg.senderUid === user.uid;
+              visibleMessages.map((msg) => {
+                const isMine =
+                  (user && msg.senderUid === user.uid) ||
+                  msg.senderUid === 'local-player';
                 const dotColor =
                   msg.senderColor !== 'spectator' && PLAYER_META[msg.senderColor]
                     ? PLAYER_META[msg.senderColor].hex
                     : '#E5B94C';
 
                 const isGift = msg.messageType === 'gift' && msg.giftId !== 'none';
-                const senderGender = senderCards[msg.senderUid]?.gender;
+                const resolvedCard =
+                  senderCards[msg.senderUid] ||
+                  (msg.senderUid.startsWith('ai-')
+                    ? getAiAvatarCardByUidOrName(msg.senderUid, msg.senderName)
+                    : null);
+                const senderGender = resolvedCard?.gender;
                 const genderText = senderGender ? t.genders[senderGender] : '';
 
                 return (
@@ -738,18 +834,18 @@ export function OnlineChatDrawer({
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <div className="flex min-w-0 items-center gap-2">
                         <PlayerAvatar
-                          card={senderCards[msg.senderUid]}
+                          card={resolvedCard}
                           borderColor={dotColor}
                           size="xs"
                         />
                         <span className="truncate font-semibold text-[#EADBC0]">
-                          {senderCards[msg.senderUid]?.displayName || msg.senderName}
+                          {resolvedCard?.displayName || msg.senderName}
                           {genderText ? ` (${genderText})` : ''}
                         </span>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-[#9D8A70]">
-                        <span>{formatTime(msg.createdAt)}</span>
-                        {isMine && (
+                        <span>{formatTime(msg.createdAt, msg.createdAtMs)}</span>
+                        {isMine && !msg.isLocalOnly && (
                           <button
                             type="button"
                             onClick={() => handleDeleteMessage(msg.id)}
@@ -779,6 +875,19 @@ export function OnlineChatDrawer({
                 );
               })
             )}
+
+            {typingOpponentName && (
+              <div className="mr-6 flex items-center gap-2 rounded-xl border border-white/10 bg-[#231813]/85 px-3 py-2 text-xs text-[#D5C3A5]">
+                <span className="flex items-center gap-1" aria-hidden="true">
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#E5B94C]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#E5B94C] [animation-delay:120ms]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#E5B94C] [animation-delay:240ms]" />
+                </span>
+                <span className="truncate font-medium">
+                  {t.typingStatus(typingOpponentName)}
+                </span>
+              </div>
+            )}
             <div ref={listBottomRef} />
           </div>
 
@@ -802,7 +911,7 @@ export function OnlineChatDrawer({
                   <button
                     key={gift.id}
                     type="button"
-                    disabled={!roomReady || sending}
+                    disabled={!canSendChat}
                     onClick={() => void sendGift(gift.id)}
                     className="flex flex-col items-center gap-1 rounded-xl border border-[#E5B94C]/25 bg-[#251913] px-2 py-2 text-[11px] font-semibold text-[#FAF4E6] transition-colors hover:border-[#E5B94C] hover:bg-[#312119] disabled:opacity-50"
                   >
@@ -821,7 +930,7 @@ export function OnlineChatDrawer({
                 <button
                   key={phrase}
                   type="button"
-                  disabled={!roomReady || sending}
+                  disabled={!canSendChat}
                   onClick={() => void sendMessageText(phrase)}
                   className="rounded-md border border-[#E5B94C]/25 bg-[#1A120D] px-2 py-1 text-[11px] font-medium text-[#E5CFA6] transition-colors hover:border-[#E5B94C] hover:text-[#FAF4E6] disabled:opacity-50"
                 >
@@ -830,14 +939,16 @@ export function OnlineChatDrawer({
               ))}
             </div>
 
-            {sendError && (
-              <p className="mb-1.5 text-[11px] text-[#F06A6A]">{sendError}</p>
+            {(sendError || opponentChatError) && (
+              <p className="mb-1.5 text-[11px] text-[#F06A6A]">
+                {sendError || opponentChatError}
+              </p>
             )}
 
             <form onSubmit={handleSubmit} className="flex items-center gap-2">
               <button
                 type="button"
-                disabled={!roomReady || sending}
+                disabled={!canSendChat}
                 onClick={() => setGiftTrayOpen((open) => !open)}
                 aria-label={t.chatSendGift}
                 aria-expanded={giftTrayOpen}
@@ -855,13 +966,13 @@ export function OnlineChatDrawer({
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder={t.chatMsgPlaceholder}
                 maxLength={240}
-                disabled={!roomReady || sending}
+                disabled={!canSendChat}
                 aria-label="Chat message"
                 className="h-11 min-w-0 flex-1 rounded-xl border border-white/15 bg-[#160F0B] px-3 text-base sm:text-xs text-[#FAF4E6] placeholder-[#8E7C62] focus:border-[#E5B94C] focus:outline-none disabled:opacity-50"
               />
               <button
                 type="submit"
-                disabled={!roomReady || sending || !draft.trim()}
+                disabled={!canSendChat || !draft.trim()}
                 aria-label="Send message"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#E5B94C] text-[#1A110B] transition-colors hover:bg-[#EEC662] disabled:opacity-45"
               >

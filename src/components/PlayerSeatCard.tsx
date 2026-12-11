@@ -18,6 +18,9 @@ interface PlayerSeatCardProps {
   turnPhaseLabel: string;
   avatarCard?: PlayerCardData | null;
   diceSlot?: React.ReactNode;
+  hideBotBadge?: boolean;
+  chatBubble?: string | null;
+  onClickBubble?: () => void;
 }
 
 export function PlayerSeatCard({
@@ -28,6 +31,9 @@ export function PlayerSeatCard({
   turnPhaseLabel,
   avatarCard,
   diceSlot,
+  hideBotBadge = false,
+  chatBubble = null,
+  onClickBubble,
 }: PlayerSeatCardProps) {
   const { t } = useLanguage();
   const meta = PLAYER_META[seat.color];
@@ -68,7 +74,7 @@ export function PlayerSeatCard({
         </div>
 
         <span className="flex shrink-0 items-center gap-1 text-xs text-[#BFDBFE]">
-          {seat.type === 'bot' ? (
+          {seat.type === 'bot' && !hideBotBadge ? (
             <>
               <Bot className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.seatBot}</span>
@@ -76,11 +82,22 @@ export function PlayerSeatCard({
           ) : (
             <>
               <User className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t.seatHuman}</span>
+              <span>{hideBotBadge ? t.onlinePlayerLabel : t.seatHuman}</span>
             </>
           )}
         </span>
       </div>
+
+      {/* Live Opponent Chat Bubble */}
+      {chatBubble && (
+        <button
+          type="button"
+          onClick={onClickBubble}
+          className="rounded-xl border border-[#FFE074]/75 bg-[#1B469E] px-2.5 py-1.5 text-left text-xs font-medium text-white shadow-md transition-colors hover:bg-[#2354B8]"
+        >
+          <span className="line-clamp-2 leading-snug">💬 {chatBubble}</span>
+        </button>
+      )}
 
       {/* Explicit Non-Hue Status Line + 4 Token Pips */}
       <div className="flex items-center justify-between gap-2">

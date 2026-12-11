@@ -1,11 +1,11 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { User as FirebaseUser, signInWithPopup } from 'firebase/auth';
 import {
-  Bot,
   Check,
   Copy,
   Globe,
   Hash,
+  Loader2,
   LogIn,
   MessageSquare,
   Play,
@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
+import { getAiAvatarCardByUidOrName } from '../game/aiPersonas';
 import { TranslationPack, useLanguage } from '../game/i18n';
 import { PLAYER_META } from '../game/ludoEngine';
 import {
@@ -61,6 +62,8 @@ function formatLobbyError(err: unknown, fallback: string, t: TranslationPack): s
   return fallback;
 }
 
+const AUTO_AI_WAIT_SECONDS = 4;
+
 export function OnlineLobbyModal({
   isOpen,
   onClose,
@@ -75,7 +78,7 @@ export function OnlineLobbyModal({
   initialMode = 'quick',
 }: OnlineLobbyModalProps) {
   const { t } = useLanguage();
-  const [maxPlayers, setMaxPlayers] = useState<2 | 4>(4);
+  const [maxPlayers, setMaxPlayers] = useState<2 | 4>(2);
   const [joinCode, setJoinCode] = useState<string>(initialRoomCode);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
@@ -83,6 +86,9 @@ export function OnlineLobbyModal({
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
   const [openTables, setOpenTables] = useState<OnlineMatchData[]>([]);
   const [cardsByUid, setCardsByUid] = useState<Record<string, PlayerCardData>>({});
+  const [autoAiCountdown, setAutoAiCountdown] = useState<number>(AUTO_AI_WAIT_SECONDS);
+  const [autoAiPaused, setAutoAiPaused] = useState<boolean>(false);
+  const autoStartedMatchIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (initialRoomCode) {
@@ -91,6 +97,16 @@ export function OnlineLobbyModal({
   }, [initialRoomCode]);
 
   const isWaitingMatch = Boolean(activeMatch && activeMatch.status === 'waiting');
+  const activeMatchId = activeMatch?.matchId || null;
+  const shouldAutoMatchAi = Boolean(
+    isOpen &&
+      isWaitingMatch &&
+      activeMatch &&
+      activeMatch.isPublic &&
+      user &&
+      activeMatch.hostUid === user.uid &&
+      activeMatch.playerUids.length < activeMatch.maxPlayers
+  );
 
   useEffect(() => {
     if (!isOpen || !authReady || !user || isWaitingMatch) {
@@ -129,6 +145,62 @@ export function OnlineLobbyModal({
       cancelled = true;
     };
   }, [activeMatch, isOpen, openTables, user]);
+
+  useEffect(() => {
+    setAutoAiCountdown(AUTO_AI_WAIT_SECONDS);
+    setAutoAiPaused(false);
+    autoStartedMatchIdRef.current = null;
+  }, [activeMatchId, isOpen]);
+
+  useEffect(() => {
+    if (!shouldAutoMatchAi || autoAiPaused || busyAction) return;
+    if (autoAiCountdown <= 0) return;
+
+    const timer = window.setInterval(() => {
+      setAutoAiCountdown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [autoAiCountdown, autoAiPaused, busyAction, shouldAutoMatchAi]);
+
+  const handleStartWithBots = useCallback(async () => {
+    if (!activeMatch || !user || busyAction) return;
+    setBusyAction('start-bots');
+    setErrorMsg(null);
+    try {
+      await hostStartMatchWithBots({
+        match: activeMatch,
+        formatJoinedActionText: t.lobbyAiJoinedStartMsg,
+      });
+    } catch (err) {
+      autoStartedMatchIdRef.current = null;
+      setErrorMsg(formatLobbyError(err, t.lobbyErrStartGame, t));
+    } finally {
+      setBusyAction(null);
+    }
+  }, [activeMatch, busyAction, t, user]);
+
+  useEffect(() => {
+    if (
+      !shouldAutoMatchAi ||
+      autoAiPaused ||
+      autoAiCountdown > 0 ||
+      busyAction ||
+      !activeMatchId
+    ) {
+      return;
+    }
+    if (autoStartedMatchIdRef.current === activeMatchId) return;
+    autoStartedMatchIdRef.current = activeMatchId;
+    void handleStartWithBots();
+  }, [
+    activeMatchId,
+    autoAiCountdown,
+    autoAiPaused,
+    busyAction,
+    handleStartWithBots,
+    shouldAutoMatchAi,
+  ]);
 
   if (!isOpen) return null;
 
@@ -278,19 +350,6 @@ export function OnlineLobbyModal({
     void handleCopyInvite('link');
   };
 
-  const handleStartWithBots = async () => {
-    if (!activeMatch || !user || busyAction) return;
-    setBusyAction('start-bots');
-    setErrorMsg(null);
-    try {
-      await hostStartMatchWithBots({ match: activeMatch });
-    } catch (err) {
-      setErrorMsg(formatLobbyError(err, t.lobbyErrStartGame, t));
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
   const handleLeaveLobby = async () => {
     if (!activeMatch || !user || busyAction) return;
     setBusyAction('leave');
@@ -411,14 +470,60 @@ export function OnlineLobbyModal({
                 </div>
               </div>
 
+              {/* Auto AI Fallback Countdown Banner for Public Quick Match */}
+              {shouldAutoMatchAi && (
+                <div className="rounded-xl border border-[#E5B94C]/45 bg-[#2A1D15] px-3 py-2.5 text-left">
+                  {!autoAiPaused ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#F6D57A]">
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                          <span>{t.lobbySearchingAiCountdown(autoAiCountdown)}</span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[#D5C3A5]">
+                          {t.lobbyAiFallbackHint}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAutoAiPaused(true)}
+                        className="shrink-0 rounded-lg border border-white/20 bg-[#1B120E] px-2.5 py-1.5 text-[11px] font-semibold text-[#EADBC0] hover:border-[#E5B94C]"
+                      >
+                        {t.lobbyAiWaitMore}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="min-w-0 flex-1 text-[11px] leading-snug text-[#D5C3A5]">
+                        {t.lobbyAiAutoPaused}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAutoAiCountdown(AUTO_AI_WAIT_SECONDS);
+                          setAutoAiPaused(false);
+                        }}
+                        className="shrink-0 rounded-lg border border-[#E5B94C]/50 bg-[#1B120E] px-2.5 py-1.5 text-[11px] font-bold text-[#F6D57A] hover:border-[#E5B94C]"
+                      >
+                        {t.lobbyAiResumeAuto}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Seat Roster */}
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-[#C5B193]">{t.lobbyJoinedPlayers}</p>
                 {activeMatch.seatOrder.map((color) => {
                   const seat = activeMatch.seats[color];
                   const meta = PLAYER_META[color];
-                  const filled = Boolean(seat?.active && seat?.uid);
-                  const card = filled ? cardsByUid[seat.uid] : null;
+                  const filled = Boolean(seat?.active && (seat?.uid || seat?.isBot));
+                  const card = filled
+                    ? seat.isBot
+                      ? getAiAvatarCardByUidOrName(seat.uid, seat.name)
+                      : cardsByUid[seat.uid]
+                    : null;
                   const genderText = card?.gender ? t.genders[card.gender] : '';
                   return (
                     <div
@@ -470,11 +575,7 @@ export function OnlineLobbyModal({
                     onClick={() => void handleStartWithBots()}
                     className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#E5B94C] px-4 text-sm font-bold text-[#1A110B] hover:bg-[#EEC662] disabled:opacity-55"
                   >
-                    {activeMatch.playerUids.length < activeMatch.maxPlayers ? (
-                      <Bot className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                    )}
+                    <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                     <span>
                       {busyAction === 'start-bots'
                         ? t.lobbyStarting

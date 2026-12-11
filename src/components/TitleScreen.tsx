@@ -17,6 +17,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { pickAiPersonas } from '../game/aiPersonas';
 import { useLanguage } from '../game/i18n';
 import {
   PLAYER_META,
@@ -131,10 +132,28 @@ export function TitleScreen({
   };
 
   const applyPresetAndStart = (config: Record<PlayerColor, SeatType>) => {
-    const nextSeats = seats.map((seat) => ({
-      ...seat,
-      type: config[seat.color],
-    }));
+    const humanNames = seats
+      .filter((s) => config[s.color] === 'human')
+      .map((s) => s.name);
+    const botCount = seats.filter((s) => config[s.color] === 'bot').length;
+    const aiPool = pickAiPersonas(botCount, humanNames);
+    let botIdx = 0;
+
+    const nextSeats = seats.map((seat) => {
+      const nextType = config[seat.color];
+      if (nextType === 'bot') {
+        const persona = aiPool[botIdx++];
+        return {
+          ...seat,
+          type: nextType,
+          name: persona?.displayName || seat.name,
+        };
+      }
+      return {
+        ...seat,
+        type: nextType,
+      };
+    });
     onUpdateSeats(nextSeats);
     setActiveSheet(null);
     onStartGame(nextSeats);

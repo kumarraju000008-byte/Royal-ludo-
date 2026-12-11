@@ -15,7 +15,17 @@ import { PlayerSeatCard } from './components/PlayerSeatCard';
 import { ProfileSetupModal } from './components/ProfileSetupModal';
 import { TactileDice } from './components/TactileDice';
 import { TitleScreen } from './components/TitleScreen';
+import { GiftId } from './components/ChatGiftCatalog';
 import { auth } from './firebase';
+import {
+  LocalTableMessage,
+  OpponentEventType,
+  requestOpponentChatReply,
+} from './game/aiChatService';
+import {
+  findAiPersonaByUidOrName,
+  getAiAvatarCardByUidOrName,
+} from './game/aiPersonas';
 import { bgMusic } from './game/bgMusic';
 import { useLanguage } from './game/i18n';
 import {
@@ -60,9 +70,9 @@ interface CaptureBurst {
 
 const DEFAULT_SEATS: SeatConfig[] = [
   { color: 'red', name: 'Player 1', type: 'human' },
-  { color: 'green', name: 'Emerald Bot', type: 'bot' },
-  { color: 'yellow', name: 'Marigold Bot', type: 'bot' },
-  { color: 'blue', name: 'Sapphire Bot', type: 'bot' },
+  { color: 'green', name: 'Priya Verma', type: 'bot' },
+  { color: 'yellow', name: 'Aarav Sharma', type: 'bot' },
+  { color: 'blue', name: 'Ananya Gupta', type: 'bot' },
 ];
 
 function getInitialMuted(): boolean {
@@ -91,7 +101,7 @@ function getInitialRoomCodeFromUrl(): string {
 }
 
 export default function App() {
-  const { t, activeOption } = useLanguage();
+  const { lang, t, activeOption } = useLanguage();
   const [gameScreen, setGameScreen] = useState<GameScreen>('TITLE_MENU');
   const [playMode, setPlayMode] = useState<PlayMode>('offline');
   const [seats, setSeats] = useState<SeatConfig[]>(DEFAULT_SEATS);
@@ -139,14 +149,39 @@ export default function App() {
   const [activeOnlineMatchId, setActiveOnlineMatchId] = useState<string | null>(null);
   const [onlineMatch, setOnlineMatch] = useState<OnlineMatchData | null>(null);
 
+  // Live Table Chat & AI Opponent Conversation State
+  const [localTableMessages, setLocalTableMessages] = useState<LocalTableMessage[]>([]);
+  const [typingOpponentName, setTypingOpponentName] = useState<string | null>(null);
+  const [opponentChatError, setOpponentChatError] = useState<string | null>(null);
+  const [boardBubbles, setBoardBubbles] = useState<
+    Partial<Record<PlayerColor, { id: number; text: string }>>
+  >({});
+
   const matchSessionRef = useRef<number>(0);
   const timersRef = useRef<number[]>([]);
   const tokensRef = useRef(tokens);
   const lastRemoteSyncKeyRef = useRef<string>('');
+  const localTableMessagesRef = useRef<LocalTableMessage[]>(localTableMessages);
+  const chatOpenRef = useRef<boolean>(chatOpen);
+  const lastAiEventChatAtRef = useRef<number>(0);
+  const aiReplyInFlightRef = useRef<boolean>(false);
+  const greetedMatchKeyRef = useRef<string>('');
+  const lastSpokenOpponentColorRef = useRef<PlayerColor | null>(null);
 
   useEffect(() => {
     tokensRef.current = tokens;
   }, [tokens]);
+
+  useEffect(() => {
+    localTableMessagesRef.current = localTableMessages;
+  }, [localTableMessages]);
+
+  useEffect(() => {
+    chatOpenRef.current = chatOpen;
+    if (chatOpen) {
+      setUnreadChatCount(0);
+    }
+  }, [chatOpen]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -318,6 +353,281 @@ export default function App() {
     [activeColors]
   );
 
+  const hasAiOpponents = useMemo(
+    () => gameScreen !== 'TITLE_MENU' && activeSeats.some((s) => s.type === 'bot'),
+    [activeSeats, gameScreen]
+  );
+
+  const localPlayerColor = useMemo<PlayerColor | 'spectator'>(() => {
+    if (gameScreen === 'TITLE_MENU') return 'spectator';
+    if (playMode === 'online' && onlineMatch && authUser) {
+      for (const color of PLAYER_ORDER) {
+        const seatEntry = onlineMatch.seats[color];
+        if (seatEntry && !seatEntry.isBot && seatEntry.uid === authUser.uid) {
+          return color;
+        }
+      }
+      return 'spectator';
+    }
+    const currentIsHuman = activeSeats.find(
+      (s) => s.color === currentPlayer && s.type === 'human'
+    );
+    if (currentIsHuman) return currentIsHuman.color;
+    const firstHuman = activeSeats.find((s) => s.type === 'human');
+    return firstHuman ? firstHuman.color : 'red';
+  }, [activeSeats, authUser, currentPlayer, gameScreen, onlineMatch, playMode]);
+
+  const localPlayerName = useMemo(() => {
+    if (myProfile?.displayName?.trim()) return myProfile.displayName.trim();
+    if (localPlayerColor !== 'spectator') {
+      const seat = seats.find((s) => s.color === localPlayerColor);
+      if (seat?.name.trim()) return seat.name.trim();
+    }
+    return 'Player';
+  }, [localPlayerColor, myProfile?.displayName, seats]);
+
+  const showBoardBubble = useCallback((color: PlayerColor, text: string) => {
+    const bubbleId = Date.now() + Math.random();
+    setBoardBubbles((prev) => ({
+      ...prev,
+      [color]: { id: bubbleId, text },
+    }));
+    window.setTimeout(() => {
+      setBoardBubbles((prev) => {
+        if (prev[color]?.id !== bubbleId) return prev;
+        const next = { ...prev };
+        delete next[color];
+        return next;
+      });
+    }, 5200);
+  }, []);
+
+  const buildBoardSummary = useCallback(() => {
+    const currentTokens = tokensRef.current;
+    return activeSeats
+      .map((seat) => {
+        const list = currentTokens[seat.color] || [];
+        const home = list.filter((tk) => tk.progress === 56).length;
+        const out = list.filter((tk) => tk.progress >= 0 && tk.progress < 56).length;
+        const name = seat.name.trim() || PLAYER_META[seat.color].defaultName;
+        return `${name}(${seat.color}): ${home}/4 home, ${out} on board`;
+      })
+      .join(' | ');
+  }, [activeSeats]);
+
+  const triggerAiOpponentChat = useCallback(
+    async (opts: {
+      targetColor?: PlayerColor;
+      eventType: OpponentEventType;
+      eventDetail?: string;
+      userMessage?: string;
+      force?: boolean;
+    }) => {
+      const botSeats = activeSeats.filter((s) => s.type === 'bot');
+      if (botSeats.length === 0) return;
+
+      const isDirectInteraction = opts.eventType === 'chat' || opts.eventType === 'gift';
+      const now = Date.now();
+      if (!opts.force && !isDirectInteraction) {
+        if (aiReplyInFlightRef.current) return;
+        if (now - lastAiEventChatAtRef.current < 14000) return;
+      }
+
+      let chosenSeat = opts.targetColor
+        ? botSeats.find((s) => s.color === opts.targetColor)
+        : undefined;
+
+      if (!chosenSeat && isDirectInteraction && lastSpokenOpponentColorRef.current) {
+        const recentSeat = botSeats.find(
+          (s) => s.color === lastSpokenOpponentColorRef.current
+        );
+        if (recentSeat && (botSeats.length === 1 || Math.random() < 0.72)) {
+          chosenSeat = recentSeat;
+        }
+      }
+      if (!chosenSeat) {
+        chosenSeat = botSeats[Math.floor(Math.random() * botSeats.length)];
+      }
+      if (!chosenSeat) return;
+
+      const onlineSeatEntry =
+        playMode === 'online' ? onlineMatch?.seats[chosenSeat.color] : undefined;
+      const basePersona = findAiPersonaByUidOrName(
+        onlineSeatEntry?.uid,
+        chosenSeat.name
+      );
+      const effectiveName = chosenSeat.name.trim() || basePersona.displayName;
+      const persona = {
+        ...basePersona,
+        displayName: effectiveName,
+      };
+
+      const session = matchSessionRef.current;
+      const matchIdAtStart = activeOnlineMatchId;
+      aiReplyInFlightRef.current = true;
+      if (isDirectInteraction) {
+        setOpponentChatError(null);
+      }
+
+      const recentMessages = localTableMessagesRef.current
+        .slice(-8)
+        .map((m) => ({
+          sender: m.senderName,
+          text: m.text,
+          isUser: !m.isAi,
+        }));
+
+      try {
+        if (isDirectInteraction) {
+          const readDelayMs = 350 + Math.floor(Math.random() * 380);
+          await new Promise((resolve) => window.setTimeout(resolve, readDelayMs));
+          if (
+            matchSessionRef.current !== session ||
+            activeOnlineMatchId !== matchIdAtStart
+          ) {
+            return;
+          }
+        }
+
+        setTypingOpponentName(persona.displayName);
+
+        const typingDelayMs = 950 + Math.floor(Math.random() * 850);
+        const [result] = await Promise.all([
+          requestOpponentChatReply({
+            persona,
+            playerName: localPlayerName,
+            language: lang,
+            eventType: opts.eventType,
+            eventDetail: opts.eventDetail,
+            userMessage: opts.userMessage,
+            boardSummary: buildBoardSummary(),
+            recentMessages,
+          }),
+          new Promise((resolve) => window.setTimeout(resolve, typingDelayMs)),
+        ]);
+
+        if (
+          matchSessionRef.current !== session ||
+          activeOnlineMatchId !== matchIdAtStart
+        ) {
+          return;
+        }
+
+        if ('error' in result) {
+          if (isDirectInteraction) {
+            setOpponentChatError(result.error);
+          }
+          return;
+        }
+
+        const aiMsg: LocalTableMessage = {
+          id: `ai-msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          senderUid: onlineSeatEntry?.uid || persona.uid,
+          senderName: persona.displayName,
+          senderColor: chosenSeat.color,
+          text: result.reply,
+          messageType: 'text',
+          giftId: 'none',
+          createdAtMs: Date.now(),
+          isAi: true,
+        };
+
+        lastAiEventChatAtRef.current = Date.now();
+        lastSpokenOpponentColorRef.current = chosenSeat.color;
+        setLocalTableMessages((prev) => [...prev.slice(-49), aiMsg]);
+        showBoardBubble(chosenSeat.color, result.reply);
+        soundFx.playStepHop(2);
+        if (!chatOpenRef.current) {
+          setUnreadChatCount((c) => c + 1);
+        }
+      } finally {
+        aiReplyInFlightRef.current = false;
+        setTypingOpponentName((prev) =>
+          prev === persona.displayName ? null : prev
+        );
+      }
+    },
+    [
+      activeOnlineMatchId,
+      activeSeats,
+      buildBoardSummary,
+      lang,
+      localPlayerName,
+      onlineMatch,
+      playMode,
+      showBoardBubble,
+    ]
+  );
+
+  const handleUserSentChat = useCallback(
+    (payload: {
+      text: string;
+      messageType: 'text' | 'gift';
+      giftId: GiftId | 'none';
+      persistedToFirestore: boolean;
+    }) => {
+      if (!payload.persistedToFirestore) {
+        const userMsg: LocalTableMessage = {
+          id: `local-user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          senderUid: authUser?.uid || 'local-player',
+          senderName: localPlayerName,
+          senderColor: localPlayerColor,
+          text: payload.text,
+          messageType: payload.messageType,
+          giftId: payload.giftId,
+          createdAtMs: Date.now(),
+          isAi: false,
+        };
+        setLocalTableMessages((prev) => [...prev.slice(-49), userMsg]);
+      }
+
+      if (hasAiOpponents) {
+        void triggerAiOpponentChat({
+          eventType: payload.messageType === 'gift' ? 'gift' : 'chat',
+          userMessage: payload.messageType === 'text' ? payload.text : undefined,
+          eventDetail: payload.messageType === 'gift' ? payload.text : undefined,
+          force: true,
+        });
+      }
+    },
+    [
+      authUser?.uid,
+      hasAiOpponents,
+      localPlayerColor,
+      localPlayerName,
+      triggerAiOpponentChat,
+    ]
+  );
+
+  // Reset local conversation state when switching online match rooms
+  useEffect(() => {
+    setLocalTableMessages([]);
+    setBoardBubbles({});
+    setTypingOpponentName(null);
+    setOpponentChatError(null);
+    lastSpokenOpponentColorRef.current = null;
+  }, [activeOnlineMatchId]);
+
+  // Greet the player warmly shortly after a match with AI opponents begins
+  useEffect(() => {
+    if (gameScreen !== 'PLAYING' || !hasAiOpponents) return;
+    const matchKey =
+      playMode === 'online'
+        ? `online-${activeOnlineMatchId || 'none'}`
+        : `offline-${matchSessionRef.current}`;
+    if (greetedMatchKeyRef.current === matchKey) return;
+    greetedMatchKeyRef.current = matchKey;
+
+    const timerId = window.setTimeout(() => {
+      void triggerAiOpponentChat({
+        eventType: 'match_start',
+        force: true,
+      });
+    }, 1700);
+
+    return () => window.clearTimeout(timerId);
+  }, [activeOnlineMatchId, gameScreen, hasAiOpponents, playMode, triggerAiOpponentChat]);
+
   // Subscribe to Active Online Match Document
   useEffect(() => {
     if (!activeOnlineMatchId || !authUser) {
@@ -444,6 +754,11 @@ export default function App() {
       setCaptureBursts([]);
       setWinnerColor(null);
       setStandings([]);
+      setLocalTableMessages([]);
+      setBoardBubbles({});
+      setTypingOpponentName(null);
+      setOpponentChatError(null);
+      lastSpokenOpponentColorRef.current = null;
       soundFx.unlock(false);
       bgMusic.unlock();
       soundFx.playGameStart();
@@ -461,6 +776,11 @@ export default function App() {
     setOnlineMatch(null);
     setPlayMode('offline');
     setOnlineLobbyOpen(false);
+    setLocalTableMessages([]);
+    setBoardBubbles({});
+    setTypingOpponentName(null);
+    setOpponentChatError(null);
+    lastSpokenOpponentColorRef.current = null;
     setSeats(
       DEFAULT_SEATS.map((s) =>
         s.color === 'red' && myProfile?.displayName
@@ -585,6 +905,24 @@ export default function App() {
             .join(', ');
           actionSummary = t.tokenCapturedMsg(moverName, capNames);
           pushEvent(actionSummary);
+
+          const moverSeat = seats.find((s) => s.color === movingColor);
+          const capturedBot = move.captures.find(
+            (c) => seats.find((s) => s.color === c.color)?.type === 'bot'
+          );
+          if (moverSeat?.type === 'bot') {
+            void triggerAiOpponentChat({
+              targetColor: movingColor,
+              eventType: 'captured_player',
+              eventDetail: `${moverName} captured ${capNames}'s token`,
+            });
+          } else if (capturedBot) {
+            void triggerAiOpponentChat({
+              targetColor: capturedBot.color,
+              eventType: 'got_captured',
+              eventDetail: `${moverName} just cut ${getSeatDisplayName(capturedBot.color)}'s token`,
+            });
+          }
         } else if (move.exitsYard) {
           actionSummary = t.tokenExitedMsg(moverName, move.tokenId + 1);
           pushEvent(actionSummary);
@@ -592,6 +930,14 @@ export default function App() {
           soundFx.playHomeGoal();
           actionSummary = t.tokenHomeMsg(moverName, move.tokenId + 1);
           pushEvent(actionSummary);
+          const moverSeat = seats.find((s) => s.color === movingColor);
+          if (moverSeat?.type === 'bot') {
+            void triggerAiOpponentChat({
+              targetColor: movingColor,
+              eventType: 'reached_home',
+              eventDetail: `${moverName} got a token safely home`,
+            });
+          }
         }
 
         scheduleTimeout(() => {
@@ -628,6 +974,16 @@ export default function App() {
             setStatusMessage(winMsg);
             soundFx.playVictory();
             setGameScreen('GAME_OVER');
+
+            void triggerAiOpponentChat({
+              targetColor:
+                seats.find((s) => s.color === movingColor)?.type === 'bot'
+                  ? movingColor
+                  : undefined,
+              eventType: 'match_end',
+              eventDetail: `${moverName} won the Ludo match!`,
+              force: true,
+            });
 
             if (playMode === 'online' && activeOnlineMatchId) {
               void commitOnlineTurnState({
@@ -694,7 +1050,9 @@ export default function App() {
       playMode,
       pushEvent,
       scheduleTimeout,
+      seats,
       t,
+      triggerAiOpponentChat,
     ]
   );
 
@@ -734,6 +1092,15 @@ export default function App() {
           sixes: prev[roller].sixes + (finalRoll === 6 ? 1 : 0),
         },
       }));
+
+      if (finalRoll === 6 && nextSixStreak < 3 && Math.random() < 0.34) {
+        const rollerSeat = seats.find((s) => s.color === roller);
+        void triggerAiOpponentChat({
+          targetColor: rollerSeat?.type === 'bot' ? roller : undefined,
+          eventType: 'rolled_six',
+          eventDetail: `${rollerName} rolled a lucky 6`,
+        });
+      }
 
       // Three consecutive 6s rule
       if (nextSixStreak >= 3) {
@@ -835,11 +1202,13 @@ export default function App() {
     playMode,
     pushEvent,
     scheduleTimeout,
+    seats,
     t,
+    triggerAiOpponentChat,
     turnPhase,
   ]);
 
-  // Bot turn automation (offline always; online only by host for bot seats)
+  // Opponent turn automation (offline always; online host drives matched opponent turns with natural human pacing)
   useEffect(() => {
     if (gameScreen !== 'PLAYING') return;
     const seat = seats.find((s) => s.color === currentPlayer);
@@ -849,21 +1218,29 @@ export default function App() {
     const session = matchSessionRef.current;
 
     if (turnPhase === 'AWAIT_ROLL') {
+      const delayMs =
+        playMode === 'online'
+          ? 780 + Math.floor(Math.random() * 760)
+          : 560 + Math.floor(Math.random() * 240);
       const id = window.setTimeout(() => {
         if (matchSessionRef.current === session) {
           handleRollDice();
         }
-      }, 520);
+      }, delayMs);
       return () => window.clearTimeout(id);
     }
 
     if (turnPhase === 'AWAIT_MOVE' && legalMoves.length > 0) {
+      const delayMs =
+        playMode === 'online'
+          ? 650 + Math.floor(Math.random() * 640)
+          : 600 + Math.floor(Math.random() * 240);
       const id = window.setTimeout(() => {
         if (matchSessionRef.current === session) {
           const chosen = chooseBotMove(legalMoves, tokens, activeColors, currentPlayer);
           executeMove(chosen, diceValue);
         }
-      }, 620);
+      }, delayMs);
       return () => window.clearTimeout(id);
     }
   }, [
@@ -999,7 +1376,9 @@ export default function App() {
       ? canHumanInteractTurn
         ? t.yourTurn
         : currentSeat?.type === 'bot'
-        ? t.botThinking
+        ? playMode === 'online'
+          ? t.opponentPlaying
+          : t.botThinking
         : t.pleaseWait
       : turnPhase === 'ROLLING'
       ? t.rolling
@@ -1029,15 +1408,23 @@ export default function App() {
   const getSeatAvatarCard = useCallback(
     (color: PlayerColor): PlayerCardData | null => {
       if (playMode === 'online') {
-        const uid = onlineMatch?.seats[color]?.uid;
+        const seatEntry = onlineMatch?.seats[color];
+        if (seatEntry?.isBot) {
+          return getAiAvatarCardByUidOrName(seatEntry.uid, seatEntry.name);
+        }
+        const uid = seatEntry?.uid;
         return uid ? matchCardsByUid[uid] || null : null;
       }
       if (color === 'red') {
         return myProfile;
       }
+      const localSeat = seats.find((s) => s.color === color);
+      if (localSeat?.type === 'bot') {
+        return getAiAvatarCardByUidOrName(undefined, localSeat.name);
+      }
       return null;
     },
-    [matchCardsByUid, myProfile, onlineMatch, playMode]
+    [matchCardsByUid, myProfile, onlineMatch, playMode, seats]
   );
 
   return (
@@ -1296,10 +1683,12 @@ export default function App() {
                   />
                 ) : null;
 
+                const bubble = boardBubbles[seat.color];
+
                 return (
                   <div
                     key={seat.color}
-                    className={`flex items-center gap-2 ${isRight ? 'flex-row' : 'flex-row'}`}
+                    className="relative flex items-center gap-2"
                   >
                     {isRight ? (
                       <>
@@ -1311,6 +1700,17 @@ export default function App() {
                         {avatarBadge}
                         {diceNode}
                       </>
+                    )}
+                    {bubble && (
+                      <button
+                        type="button"
+                        onClick={() => setChatOpen(true)}
+                        className={`absolute top-full z-30 mt-1 max-w-[195px] rounded-xl border border-[#F5C542]/80 bg-[#0B2256]/95 px-2.5 py-1.5 text-left text-[11px] font-semibold leading-snug text-white shadow-[0_6px_18px_rgba(0,0,0,0.45)] ${
+                          isRight ? 'right-0' : 'left-0'
+                        }`}
+                      >
+                        <span className="line-clamp-2">{bubble.text}</span>
+                      </button>
                     )}
                   </div>
                 );
@@ -1328,6 +1728,9 @@ export default function App() {
                     isCurrentTurn={currentPlayer === redSeat.color}
                     turnPhaseLabel={turnPhaseLabel}
                     avatarCard={getSeatAvatarCard(redSeat.color)}
+                    hideBotBadge={playMode === 'online'}
+                    chatBubble={boardBubbles[redSeat.color]?.text ?? null}
+                    onClickBubble={() => setChatOpen(true)}
                     diceSlot={
                       currentPlayer === redSeat.color ? (
                         <div className="flex items-center gap-3">
@@ -1391,6 +1794,9 @@ export default function App() {
                     isCurrentTurn={currentPlayer === blueSeat.color}
                     turnPhaseLabel={turnPhaseLabel}
                     avatarCard={getSeatAvatarCard(blueSeat.color)}
+                    hideBotBadge={playMode === 'online'}
+                    chatBubble={boardBubbles[blueSeat.color]?.text ?? null}
+                    onClickBubble={() => setChatOpen(true)}
                     diceSlot={
                       currentPlayer === blueSeat.color ? (
                         <div className="flex items-center gap-3">
@@ -1458,6 +1864,9 @@ export default function App() {
                     isCurrentTurn={currentPlayer === greenSeat.color}
                     turnPhaseLabel={turnPhaseLabel}
                     avatarCard={getSeatAvatarCard(greenSeat.color)}
+                    hideBotBadge={playMode === 'online'}
+                    chatBubble={boardBubbles[greenSeat.color]?.text ?? null}
+                    onClickBubble={() => setChatOpen(true)}
                     diceSlot={
                       currentPlayer === greenSeat.color ? (
                         <div className="flex items-center gap-3">
@@ -1507,6 +1916,9 @@ export default function App() {
                     isCurrentTurn={currentPlayer === yellowSeat.color}
                     turnPhaseLabel={turnPhaseLabel}
                     avatarCard={getSeatAvatarCard(yellowSeat.color)}
+                    hideBotBadge={playMode === 'online'}
+                    chatBubble={boardBubbles[yellowSeat.color]?.text ?? null}
+                    onClickBubble={() => setChatOpen(true)}
                     diceSlot={
                       currentPlayer === yellowSeat.color ? (
                         <div className="flex items-center gap-3">
@@ -1612,8 +2024,21 @@ export default function App() {
                   />
                 ) : null;
 
+                const bubble = boardBubbles[seat.color];
+
                 return (
-                  <div key={seat.color} className="flex items-center gap-2">
+                  <div key={seat.color} className="relative flex items-center gap-2">
+                    {bubble && (
+                      <button
+                        type="button"
+                        onClick={() => setChatOpen(true)}
+                        className={`absolute bottom-full z-30 mb-1 max-w-[195px] rounded-xl border border-[#F5C542]/80 bg-[#0B2256]/95 px-2.5 py-1.5 text-left text-[11px] font-semibold leading-snug text-white shadow-[0_6px_18px_rgba(0,0,0,0.45)] ${
+                          isRight ? 'right-0' : 'left-0'
+                        }`}
+                      >
+                        <span className="line-clamp-2">{bubble.text}</span>
+                      </button>
+                    )}
                     {isRight ? (
                       <>
                         {diceNode}
@@ -1755,19 +2180,6 @@ export default function App() {
             initialMode={onlineLobbyMode}
           />
 
-          <OnlineChatDrawer
-            isOpen={chatOpen}
-            onClose={() => setChatOpen(false)}
-            activePlayerColor={gameScreen === 'PLAYING' ? currentPlayer : 'spectator'}
-            onUnreadChange={setUnreadChatCount}
-            onVoiceStateChange={(inVoice, count) => {
-              setVoiceActive(inVoice);
-              setVoicePeerCount(count);
-            }}
-            preferredRoomId={activeOnlineMatchId}
-            playerName={myProfile?.displayName}
-          />
-
           {profileModalOpen && (
             <ProfileSetupModal
               key={`${authUser.uid}-${myProfile?.displayName || 'new'}`}
@@ -1792,6 +2204,27 @@ export default function App() {
           )}
         </>
       )}
+
+      {(authUser || hasAiOpponents) && (
+        <OnlineChatDrawer
+          isOpen={chatOpen}
+          onClose={() => setChatOpen(false)}
+          activePlayerColor={localPlayerColor}
+          onUnreadChange={setUnreadChatCount}
+          onVoiceStateChange={(inVoice, count) => {
+            setVoiceActive(inVoice);
+            setVoicePeerCount(count);
+          }}
+          preferredRoomId={activeOnlineMatchId}
+          playerName={localPlayerName}
+          tableChatMode={hasAiOpponents}
+          localTableMessages={localTableMessages}
+          typingOpponentName={typingOpponentName}
+          opponentChatError={opponentChatError}
+          onUserSentChat={handleUserSentChat}
+        />
+      )}
+
       <LanguageModal
         isOpen={languageModalOpen}
         onClose={() => setLanguageModalOpen(false)}
